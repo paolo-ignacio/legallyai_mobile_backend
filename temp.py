@@ -1,0 +1,487 @@
+import asyncio
+from fastapi import FastAPI, WebSocket, WebSocketDisconnect
+from pydantic_models.chat_body import ChatBody
+from services.search_service import SearchService
+from services.sort_source_service import SortSourceService
+from services.llm_service import LLMService
+from services.extract_text import extract_text_from_bytes
+import json
+from typing import Dict
+import firebase_admin
+from firebase_admin import credentials, firestore, storage
+from datetime import datetime
+import os
+
+
+
+app = FastAPI()
+
+# Initialize Firebase Admin SDK
+if not firebase_admin._apps:
+    cred = credentials.Certificate("legally-ai3-firebase-adminsdk-fbsvc-790622b007.json")
+    firebase_admin.initialize_app(cred, {
+        'storageBucket': 'legally-ai3.firebasestorage.app'  
+    })
+bucket = storage.bucket()
+
+db = firestore.client()
+conversations: Dict[str, list] = {}
+
+search_service = SearchService()
+sort_source_service = SortSourceService()
+llm_service = LLMService()
+
+
+
+
+async def get_conversation_history(user_id: str, chat_id: str) -> list:
+    """Fetch conversation history from Firebase and format it for the LLM."""
+    try:
+        chat_ref = db.collection("users").document(user_id).collection("chats").document(chat_id)
+        chat_doc = chat_ref.get()
+        
+        if not chat_doc.exists:
+            return []
+
+        chat_data = chat_doc.to_dict()
+        conversation_history = []
+        
+        # Get all keys and sort them by their number
+        user_messages = sorted([k for k in chat_data.keys() if k.startswith('user')], 
+                             key=lambda x: int(x.replace('user', '')))
+        assistant_messages = sorted([k for k in chat_data.keys() if k.startswith('assistant')], 
+                                 key=lambda x: int(x.replace('assistant', '')))
+
+        # Merge messages in order
+        i, j = 0, 0
+        while i < len(user_messages) or j < len(assistant_messages):
+            if i < len(user_messages):
+                conversation_history.append({
+                    "role": "user",
+                    "content": chat_data[user_messages[i]]
+                })
+                i += 1
+            
+            if j < len(assistant_messages):
+                conversation_history.append({
+                    "role": "assistant",
+                    "content": chat_data[assistant_messages[j]]
+                })
+                j += 1
+
+        return conversation_history
+    except Exception as e:
+        print(f"Error fetching conversation history: {str(e)}")
+        return []
+
+async def get_docu_conversation_history(user_id: str, chat_id: str) -> list:
+    """Fetch conversation history from Firebase and format it for the LLM."""
+    try:
+        chat_ref = db.collection("users").document(user_id).collection("document_chats").document(chat_id)
+        chat_doc = chat_ref.get()
+        
+        if not chat_doc.exists:
+            return []
+
+        chat_data = chat_doc.to_dict()
+        conversation_history = []
+        
+        # Get all keys and sort them by their number
+        user_messages = sorted([k for k in chat_data.keys() if k.startswith('user')], 
+                             key=lambda x: int(x.replace('user', '')))
+        assistant_messages = sorted([k for k in chat_data.keys() if k.startswith('assistant')], 
+                                 key=lambda x: int(x.replace('assistant', '')))
+
+        # Merge messages in order
+        i, j = 0, 0
+        while i < len(user_messages) or j < len(assistant_messages):
+            if i < len(user_messages):
+                conversation_history.append({
+                    "role": "user",
+                    "content": chat_data[user_messages[i]]
+                })
+                i += 1
+            
+            if j < len(assistant_messages):
+                conversation_history.append({
+                    "role": "assistant",
+                    "content": chat_data[assistant_messages[j]]
+                })
+                j += 1
+
+        return conversation_history
+    except Exception as e:
+        print(f"Error fetching conversation history: {str(e)}")
+        return []
+def get_next_message_index(chat_data: dict) -> int:
+    max_index = -1
+    for key in chat_data.keys():
+        if key.startswith('user') or key.startswith('assistant'):
+            try:
+                # Extract the numeric part from both user and assistant keys
+                index = int(''.join(filter(str.isdigit, key)))
+                if index > max_index:
+                    max_index = index
+            except ValueError:
+                continue
+    return max_index + 1
+
+
+
+@app.websocket("/ws/chat")
+async def websocket_chat_endpoint(websocket: WebSocket):
+    await websocket.accept()
+    
+    conversation_id = id(websocket)
+    conversations[conversation_id] = []
+
+    try:
+        while True:
+            try:
+                data = await websocket.receive_json()
+                query = data.get("query")
+                chat_id = data.get("chat_id")
+                user_id = data.get("user_id")
+
+                # First, sanitize the query using LLM
+                sanitized_query = llm_service.sanitize_query(query)
+                
+                # Fetch conversation history from Firebase
+                conversation_history = await get_conversation_history(user_id, chat_id)
+                
+                # Get the next message number for both user and assistant
+                chat_ref = db.collection("users").document(user_id).collection("chats").document(chat_id)
+                chat_doc = chat_ref.get()
+                chat_data = chat_doc.to_dict() if chat_doc.exists else {}
+                
+                user_messages = [k for k in chat_data.keys() if k.startswith('user')]
+                assistant_messages = [k for k in chat_data.keys() if k.startswith('assistant')]
+                next_user_num = len(user_messages) + 1
+                next_assistant_num = len(assistant_messages) + 1
+                
+                # Save user message to Firebase
+                chat_ref.update({
+                    f'user{next_user_num}': query
+                })
+
+                # Search vector database with sanitized query
+                try:
+                    search_results = search_service.vector_search(sanitized_query)
+                    sorted_results = sort_source_service.sort_sources(sanitized_query, search_results)
+                except Exception as e:
+                    print(f"Search error: {e}")
+                    await websocket.send_json({
+                        "type": "content",
+                        "data": "Error: Something happened. Please try again later.",
+                        "done": True,
+                        "chat_id": chat_id
+                    })
+                    continue
+
+                await websocket.send_json({
+                    "type": "search_result",
+                    "data": sorted_results,
+                    "done": False,
+                    "chat_id": chat_id
+                })
+
+                try:
+                    response_chunks = list(llm_service.generate_response(
+                        sanitized_query, 
+                        sorted_results,
+                        conversation_history
+                    ))
+
+                    full_response = ""
+                    for i, chunk in enumerate(response_chunks):
+                        is_last_chunk = i == len(response_chunks) - 1
+                        full_response += chunk
+                        
+                        await websocket.send_json({
+                            "type": "content",
+                            "data": chunk,
+                            "done": is_last_chunk,
+                            "chat_id": chat_id
+                        })
+
+                    if "Error:" in full_response:
+                        continue
+
+                    # Save assistant response to Firebase
+                    chat_ref.update({
+                        f'assistant{next_assistant_num}': full_response
+                    })
+
+                except Exception as e:
+                    print(f"Response generation error: {e}")
+                    await websocket.send_json({
+                        "type": "content",
+                        "data": "Error: Something happened. Please try again later.",
+                        "done": True,
+                        "chat_id": chat_id
+                    })
+
+            except Exception as e:
+                print(f"Message handling error: {e}")
+                await websocket.send_json({
+                    "type": "content",
+                    "data": "Error: Something happened. Please try again later.",
+                    "done": True,
+                    "chat_id": chat_id
+                })
+                
+    except WebSocketDisconnect:
+        print("Client disconnected")
+        if conversation_id in conversations:
+            del conversations[conversation_id]
+    except Exception as e:
+        print(f"WebSocket error: {e}")
+        try:
+            await websocket.send_json({
+                "type": "error",
+                "data": "Error: Something happened. Please try again later.",
+                "done": True,
+                "chat_id": chat_id
+            })
+        except:
+            pass
+        
+@app.post("/chat")
+def chat_endpoint(body: ChatBody):
+    search_results = search_service.vector_search(body.query)
+    sorted_results = sort_source_service.sort_sources(body.query, search_results)
+    response = llm_service.generate_response(body.query, sorted_results)
+    return response
+
+
+
+
+
+@app.websocket("/ws/upload")
+async def websocket_upload_endpoint(websocket: WebSocket):
+    print("[UPLOAD] WebSocket connection established.")
+    await websocket.accept()
+    file_buffer = bytearray()  # Using bytearray for more efficient concatenation
+    metadata = None
+
+    try:
+        # 1. Receive metadata JSON
+        print("[UPLOAD] Waiting for metadata...")
+        data = await websocket.receive_text()
+        try:
+            metadata = json.loads(data)
+            print("[UPLOAD] Received metadata:", metadata)
+            
+            required_fields = ['uid', 'chat_id', 'filename']
+            missing_fields = [field for field in required_fields if not metadata.get(field)]
+            if missing_fields:
+                raise ValueError(f"Missing required metadata: {', '.join(missing_fields)}")
+                
+        except json.JSONDecodeError as e:
+            print("[UPLOAD] Failed to parse metadata:", e)
+            await websocket.send_text(json.dumps({
+                "status": "error",
+                "message": "Invalid metadata format"
+            }))
+            await websocket.close(code=4000)
+            return
+
+        # 2. Receive file bytes
+        print("[UPLOAD] Receiving file bytes...")
+        total_bytes = 0
+        
+        while True:
+            try:
+                message = await asyncio.wait_for(websocket.receive(), timeout=30.0)
+                
+                # Handle different message types
+                if message is None:
+                    continue  # Skip None messages
+                    
+                if isinstance(message, dict):
+                    if "bytes" in message and message["bytes"] is not None:
+                        chunk = message["bytes"]
+                        if chunk == b"__END__":
+                            break
+                        if isinstance(chunk, bytes):
+                            file_buffer.extend(chunk)
+                            total_bytes += len(chunk)
+                    elif "text" in message and message["text"] == "__END__":
+                        break
+                elif isinstance(message, bytes):
+                    if message == b"__END__":
+                        break
+                    file_buffer.extend(message)
+                    total_bytes += len(message)
+                elif isinstance(message, str):
+                    if message == "__END__":
+                        break
+                    # Handle text messages if needed
+                    continue
+                
+                if total_bytes > 0:
+                    print(f"[UPLOAD] Received: {total_bytes} bytes total")
+
+            except asyncio.TimeoutError:
+                await websocket.send_text(json.dumps({
+                    "status": "error",
+                    "message": "Upload timeout"
+                }))
+                return
+            except Exception as e:
+                print(f"[UPLOAD] Error receiving data: {str(e)}")
+                await websocket.send_text(json.dumps({
+                    "status": "error",
+                    "message": f"Error receiving data: {str(e)}"
+                }))
+                return
+
+        # Check if we received any data
+        if total_bytes == 0:
+            await websocket.send_text(json.dumps({
+                "status": "error",
+                "message": "No file data received"
+            }))
+            return
+
+        # Convert bytearray to bytes for processing
+        file_bytes = bytes(file_buffer)
+            
+        # 3. Process and upload to Firebase Storage
+        try:
+            # Get current timestamp in UTC
+            
+            # Extract text from the file
+            print("[UPLOAD] Extracting text from file...")
+            extracted_text = await extract_text_from_bytes(
+                file_bytes,
+                metadata.get('filetype', 'document'),
+                metadata.get('extension', '')
+            )
+
+            # Generate analysis using LLM
+            print("[UPLOAD] Validating and generating analysis...")
+            try:
+                analysis = llm_service.summarize_text(
+                    extracted_text,
+                    language=metadata.get('language', 'English')
+                )
+                
+                # Parse the analysis to ensure it's valid JSON
+                parsed_analysis = json.loads(analysis)
+                
+            except ValueError as ve:
+                # Handle non-legal document error
+                await websocket.send_text(json.dumps({
+                    "status": "error",
+                    "message": str(ve),
+                    "error_type": "validation_error",
+                   
+                }))
+                return
+            except json.JSONDecodeError:
+                await websocket.send_text(json.dumps({
+                    "status": "error",
+                    "message": "Error: Invalid analysis format",
+                    "error_type": "format_error",
+                 
+                }))
+                return
+
+            # Construct the Firebase Storage paths
+            filename = metadata.get('filename', 'received_file')
+            base_path = f"user_documents/{metadata['uid']}/{metadata['chat_id']}"
+            file_path = f"{base_path}/{filename}"
+            
+            # Upload original file
+            blob = bucket.blob(file_path)
+            content_type = get_content_type(metadata)
+            
+            # Enhanced metadata for the blob
+            blob.metadata = {
+                'contentType': content_type,
+                'language': metadata.get('language', 'English'),
+                'fileType': metadata.get('filetype', 'document'),
+                'size': total_bytes,
+                'isLegalDocument': True,
+                'fileExtension': metadata.get('extension', ''),
+               
+             
+            }
+
+            print(f"[UPLOAD] Uploading to Firebase Storage: {file_path}")
+            blob.upload_from_string(
+                file_bytes,
+                content_type=content_type
+            )
+
+            # Enhanced response with metadata
+            response = {
+                "status": "success",
+                "message": f"Legal document uploaded and analyzed successfully: {filename}",
+                "file_info": {
+                    "file_url": blob.public_url,
+                    "storage_path": file_path,
+                    "size": total_bytes,
+                    "file_name": filename,
+                    "file_type": metadata.get('filetype', 'document'),
+                    "file_extension": metadata.get('extension', ''),
+                    "content_type": content_type
+                },
+                "analysis": parsed_analysis,
+                "metadata": {
+                    "language": metadata.get('language', 'English'),
+
+                    "analyzer_version": "1.0"
+                },
+                "extracted_text": extracted_text
+            
+            }
+            
+            await websocket.send_text(json.dumps(response))
+            print("[UPLOAD] Done, closing connection.")
+            
+        except Exception as e:
+            current_time = datetime.utcnow().strftime('%Y-%m-%d %H:%M:%S')
+            error_msg = f"Error processing and uploading: {str(e)}"
+            print(f"[UPLOAD] {error_msg}")
+            await websocket.send_text(json.dumps({
+                "status": "error",
+                "message": error_msg,
+                "error_type": "processing_error",
+                "timestamp": current_time,
+                "file_name": metadata.get('filename', 'unknown_file')
+            }))
+
+    except WebSocketDisconnect:
+        print("[UPLOAD] Client disconnected")
+    except Exception as e:
+        print("[UPLOAD] Unexpected error:", str(e))
+        try:
+            await websocket.send_text(json.dumps({
+                "status": "error",
+                "message": f"Unexpected error: {str(e)}"
+            }))
+        except:
+            pass
+    finally:
+        try:
+            await websocket.close()
+        except:
+            pass
+
+def get_content_type(metadata):
+    filetype = metadata.get('filetype')
+    extension = metadata.get('extension', '').lower()
+    
+    if filetype == 'image':
+        if extension == 'png':
+            return 'image/png'
+        elif extension in ['jpg', 'jpeg']:
+            return 'image/jpeg'
+        else:
+            return 'image/jpeg'  # default for images
+    else:
+        return f"application/{metadata.get('extension', 'octet-stream')}"
+
+
