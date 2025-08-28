@@ -1,0 +1,16 @@
+# Environment
+.env
+venv/
+__pycache__/
+*.pyc
+
+# IDE
+.vscode/
+.idea/
+
+# Firebase
+legally-ai3-firebase-adminsdk-fbsvc-790622b007.json
+
+# Temp files
+*.log
+*.tmp
