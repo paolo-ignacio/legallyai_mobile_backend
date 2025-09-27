@@ -32,7 +32,7 @@ class LLMService:
         except Exception as e:
             print(f"[ERROR] Failed to initialize LLM Service: {str(e)}")
             raise
-    def generate_response(self, query: str, search_results: List[dict], conversation_history: List[dict]):
+    def genedrate_response(self, query: str, search_results: List[dict], conversation_history: List[dict]):
         try:
             print("[LLM] Preparing context and prompt...")
             context_text = "\n\n".join([
@@ -702,19 +702,32 @@ class LLMService:
         Provided Field Values:
         {field_values}
 
-        Instructions:
-        1. Replace the placeholders in the template with the provided field values
-        2. Maintain the original template's formatting and structure
-        3. If any required field is missing, use placeholders like [MISSING_FIELD]
-        4. Return ONLY the completed template content
-        5. Do not include any explanations or additional text
-        6. Make sure dates follow the format: DD/MM/YYYY
-        7. Make sure all numbers and amounts are properly formatted
-        8. Keep all legal language and terms intact
+        STRICT INSTRUCTIONS:
+        1. MUST precisely implement ALL changes requested by the user
+        2. If a requested change would make the document legally invalid:
+        - Make the closest legally valid modification
+        - Add [LEGAL_NOTE: explanation] after that section
+        3. Maintain exact formatting and structure of original template
+        4. Keep all legal clauses and protections intact unless specifically requested to change
+        5. Preserve:
+        - Paragraph spacing
+        - Numbering format
+        - Section headers
+        - Legal terminology
+        6. Only modify elements specifically mentioned in the request
+        7. Do not add explanations or comments outside [LEGAL_NOTE]
+        8. Return ONLY the modified template content
 
-        Return the completed template with all provided values inserted in their correct positions.
+        VERIFICATION CHECKLIST:
+        - Have ALL requested changes been implemented?
+        - Is the document still legally valid?
+        - Does it maintain original formatting?
+        - Are all sections properly numbered?
+        - Is legal terminology correct?
+
+        FORMAT YOUR RESPONSE AS THE TEMPLATE TEXT ONLY.
+        DO NOT include any explanations, JSON, or other content.
         """
-
     def _create_customize_prompt(self, template_content: str, customization_request: str) -> str:
         return f"""
         Customize this template according to the following request:

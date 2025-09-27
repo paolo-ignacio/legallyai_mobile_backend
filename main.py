@@ -15,12 +15,11 @@ import os
 
 
 app = FastAPI()
-
 # Initialize Firebase Admin SDK
 if not firebase_admin._apps:
-    cred = credentials.Certificate("legally-ai3-firebase-adminsdk-fbsvc-790622b007.json")
+    cred = credentials.Certificate("legallyai-8f1cc-firebase-adminsdk-fbsvc-0dab35fb52.json")
     firebase_admin.initialize_app(cred, {
-        'storageBucket': 'legally-ai3.firebasestorage.app'  
+        'storageBucket': 'legallyai-8f1cc.firebasestorage.app'  
     })
 bucket = storage.bucket()
 
@@ -197,8 +196,7 @@ async def websocket_chat_endpoint(websocket: WebSocket):
                 
                 # Save user message to Firebase starting with index 0
                 chat_ref.update({
-                    f'user{next_index}': query
-                    
+                    f'user{next_index}': query 
                 })
                 
 
@@ -216,12 +214,12 @@ async def websocket_chat_endpoint(websocket: WebSocket):
                     })
                     continue
 
-                # await websocket.send_json({
-                #     "type": "search_result",
-                #     "data": sorted_results,
-                #     "done": False,
-                #     "chat_id": chat_id
-                # })
+                await websocket.send_json({
+                    "type": "search_result",
+                    "data": sorted_results,
+                    "done": False,
+                    "chat_id": chat_id
+                })
 
                 try:
                     response_chunks = list(llm_service.generate_response(
@@ -331,7 +329,7 @@ async def websocket_upload_endpoint(websocket: WebSocket):
         
         while True:
             try:
-                message = await asyncio.wait_for(websocket.receive(), timeout=30.0)
+                message = await asyncio.wait_for(websocket.receive(), timeout=180.0)
                 
                 # Handle different message types
                 if message is None:
@@ -388,8 +386,7 @@ async def websocket_upload_endpoint(websocket: WebSocket):
             
         # 3. Process and upload to Firebase Storage
         try:
-            # Get current timestamp in UTC
-            
+              
             # Extract text from the file
             print("[UPLOAD] Extracting text from file...")
             extracted_text = await extract_text_from_bytes(
