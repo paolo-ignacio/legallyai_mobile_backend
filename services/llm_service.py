@@ -32,7 +32,7 @@ class LLMService:
         except Exception as e:
             print(f"[ERROR] Failed to initialize LLM Service: {str(e)}")
             raise
-    def genedrate_response(self, query: str, search_results: List[dict], conversation_history: List[dict]):
+    def generate_response(self, query: str, search_results: List[dict], conversation_history: List[dict]):
         try:
             print("[LLM] Preparing context and prompt...")
             context_text = "\n\n".join([
@@ -69,7 +69,14 @@ class LLMService:
             
             3. If the query isn't law-related:
             - Respond with "I can only assist with law-related queries"
-
+            
+            FORMATTING RULES:
+            - Do not use asterisks (*) for emphasis or bullets
+            - Use plain text without markdown formatting
+            - Use regular dashes (-) for bullet points
+            - Use numbers (1., 2., etc.) for numbered lists
+            - Use plain quotes for quotations
+            - Do not use any special formatting characters
             Response:
             """
 
@@ -253,9 +260,9 @@ class LLMService:
                 raise ValueError("The uploaded document is not a legal document. Please upload only legal documents, contracts, or law-related documents.")
 
             prompt = f"""
-            Analyze the following legal document in {language} and provide a comprehensive but easy-to-understand analysis.
+            Analyze the following legal document and provide a comprehensive but easy-to-understand analysis in {language}.
             
-            Your response MUST be in valid JSON format with these exact keys:
+            Your response MUST be in valid JSON format with these exact keys,  with all content in {language}:
             {{
                 "summary_highlights": "Brief explanation here",
                 "key_clauses": ["Point 1", "Point 2", ...],
@@ -438,6 +445,13 @@ class LLMService:
             - Don't make assumptions beyond the provided content
             - If unsure, acknowledge limitations
 
+            FORMATTING RULES:
+            - Do not use asterisks (*) for emphasis or bullets
+            - Use plain text without markdown formatting
+            - Use regular dashes (-) for bullet points
+            - Use numbers (1., 2., etc.) for numbered lists
+            - Use plain quotes for quotations
+            - Do not use any special formatting characters
             Response:
             """
 
@@ -557,6 +571,15 @@ class LLMService:
                 - All necessary clauses are included
                 - Formatting is consistent
 
+
+                FORMATTING RULES:
+                - Do not use asterisks (*) for emphasis or bullets
+                - Use plain text without markdown formatting
+                - Use regular dashes (-) for bullet points
+                - Use numbers (1., 2., etc.) for numbered lists
+                - Use plain quotes for quotations
+                - Do not use any special formatting characters
+
                 Generate appropriate legal document or response:
                 """
             else:
@@ -581,6 +604,14 @@ class LLMService:
                 4. If unsure:
                 - Acknowledge limitations
                 - Suggest consulting a legal professional
+
+                FORMATTING RULES:
+                - Do not use asterisks (*) for emphasis
+                - Use plain text without markdown formatting
+                - Use regular dashes (-) for bullet points
+                - Use numbers (1., 2., etc.) for numbered lists
+                - Use plain quotes for quotations
+                - Do not use any special formatting characters
 
                 Response:
                 """
@@ -738,10 +769,39 @@ class LLMService:
         Customization Request:
         {customization_request}
         
-        Please provide:
-        1. Provide ONLY the modified template
-        2. Keep the formatting and structure similar to the original
-        3. Make changes that align with the request
-        4. Ensure all modifications are legally appropriate
-        5. Return only the modified template content, no explanations or JSON
+        STRICT INSTRUCTIONS:
+        1. IMMEDIATELY implement ALL requested changes
+        2. DO NOT ask questions - make reasonable assumptions based on the request
+        3. If a change would be legally risky:
+        - Implement the safest valid alternative
+        - Add [LEGAL_NOTE: brief explanation] after that section
+        4. MUST preserve:
+        - Document structure
+        - Section numbering
+        - Legal validity
+        - Professional formatting
+        5. For any unclear details:
+        - Use standard legal defaults
+        - Use placeholder text in format: [PLACEHOLDER: description]
+        
+        ABSOLUTE REQUIREMENTS:
+        - Return ONLY the modified template
+        - No questions or explanations outside [LEGAL_NOTE]
+        - No JSON formatting
+        - No additional commentary
+        - No asking for clarification
+        - Direct implementation of all requests
+
+        FORMATTING RULES:
+                - Do not use asterisks (*) for emphasis
+                - Use plain text without markdown formatting
+                - Use regular dashes (-) for bullet points
+                - Use numbers (1., 2., etc.) for numbered lists
+                - Use plain quotes for quotations
+                - Do not use any special formatting characters
+
+
+        RESPONSE FORMAT:
+        Return only the modified template with any necessary [LEGAL_NOTE] or [PLACEHOLDER] markers.
+        Do not include any other text, questions, or explanations.
         """
