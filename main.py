@@ -632,7 +632,7 @@ async def template_chat_endpoint(websocket: WebSocket):
 
                 # Search vector database with sanitized query
                 try:
-                    search_results = search_service.vector_search(sanitized_query)
+                    search_results = search_service.vector_search_template(sanitized_query)
                     sorted_results = sort_source_service.sort_sources(sanitized_query, search_results)
                 except Exception as e:
                     print(f"Search error: {e}")
@@ -735,7 +735,7 @@ async def websocket_template_endpoint(websocket: WebSocket):
                         mode=data['type'],
                         customization_request=data.get('request')
                     )
-
+                    print(response)
                     # Send response with all required fields
                     await websocket.send_json({
                         "type": "content",

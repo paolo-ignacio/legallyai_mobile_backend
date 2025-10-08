@@ -63,12 +63,13 @@ class LLMService:
             - If the law isn't in the context, say "I don't have information about that specific law in my database"
             
             2. If asked about legal concepts:
+            - For example, what is a law? Explain.
             - Provide clear, factual explanations
             - Use simple language
             - Stay neutral and objective
             
             3. If the query isn't law-related:
-            - Respond with "I can only assist with law-related queries"
+            - Respond with "Sorry, I can only assist with law-related queries such as explaining legal terms or the provisions of certain laws in the Philippines and I am not able to provide legal advice."
             
             FORMATTING RULES:
             - Do not use asterisks (*) for emphasis or bullets
@@ -155,6 +156,7 @@ class LLMService:
             2. Standardize legal terms
             3. Keep numbers unchanged
             4. Return only the corrected query
+            5. Just correct the typogrpahical errors
             
             Query: {query}
             """
@@ -708,19 +710,57 @@ class LLMService:
             print(f"Template analysis error: {str(e)}")
             raise
 
+    # def _create_guide_prompt(self, template_content: str) -> str:
+    #     return f"""
+    #     Analyze this template and identify all fields that need to be filled:
+        
+    #     Template Content:
+    #     {template_content}
+        
+    #     Please provide a clear response in this format:
+    #     Make sure sure that each fields have clear indication
+    #     "The required fields are: [list fields here]. You can provide your answers as: [instructions on how to provide answers]"
+        
+    #     Make the response clear and easy to understand.
+    #     Do not use JSON format.
+    #     Keep it in a single paragraph.
+    #     """
     def _create_guide_prompt(self, template_content: str) -> str:
         return f"""
-        Analyze this template and identify all fields that need to be filled:
+        You are a legal document expert. Analyze this template and identify ALL fields that need to be filled:
         
         Template Content:
         {template_content}
         
-        Please provide a clear response in this format:
-        "The required fields are: [list fields here]. You can provide your answers as: [instructions on how to provide answers]"
+        INSTRUCTIONS:
+        1. Identify EVERY field in the template that requires user input, even if the field already has a value
+        2. Include fields even if they already have placeholder/default values, but leave fields that are for signatures
+            
+        3. Group related fields into a single field if they are logically connected
+        - For example, if a date is split into day, month, and year fields, combine them into one field like "Affidavit Swearing Date (Day/ Month/ Year)"
+        - Similarly, group fields like "Location of Affidavit Execution" into one field if they are logically connected
+        4. For fields that may require multiple entries (e.g., deliverables), specify that clearly
+        - Use a format like "Deliverables (List all items or services to be delivered. Each item should be described clearly and concisely)"
+        5. For fields with predefined choices (e.g., Marital Status), list all available options
+       - Use a format like "Marital Status (Choose one: Married/ Single/ Divorced/ Widowed)"
+        6. For each field, provide a clear explanation of:
+        - What information is expected
+        - Why this information is needed
+        - Use commas to separate the fields (Field1(explanation), Field2(explanation, etc.))
+        - Avoid using any commas in the explanation of the fields
         
-        Make the response clear and easy to understand.
+
+        For example:
+        - For a date field: "Effective Date (date when the contract is effective)"
+        - For a name field: "Party Name (Name of someone in the clause)"
+        - For a list field: "Deliverables (List all items or services to be delivered. Each item should be described clearly and concisely)"
+
+        Format your response like this:
+        "The required fields are: Field1 (short and concise explanation of what this field is for), Field2 (short and concise explanation of what this field is for), etc."
+        
+        Make the response clear and comprehensive.
         Do not use JSON format.
-        Keep it in a single paragraph.
+        List all fields in a single paragraph with clear explanations in parentheses.
         """
 
     def _create_complete_prompt(self, template_content: str, field_values: str) -> str:
