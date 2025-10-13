@@ -397,14 +397,32 @@ async def websocket_upload_endpoint(websocket: WebSocket):
 
             # Generate analysis using LLM
             print("[UPLOAD] Validating and generating analysis...")
+            # try:
+            #     analysis = llm_service.summarize_text(
+            #         extracted_text,
+            #         language=metadata.get('language', 'English')
+            #     )
+                
+            #     # Parse the analysis to ensure it's valid JSON
+            #     parsed_analysis = json.loads(analysis)
             try:
                 analysis = llm_service.summarize_text(
                     extracted_text,
-                    language=metadata.get('language', 'English')
+                    language=metadata.get('language', 'English'),
+                    include_related_laws=True  # Add this parameter
                 )
                 
                 # Parse the analysis to ensure it's valid JSON
                 parsed_analysis = json.loads(analysis)
+                
+                # Extract document type from recommendations if available
+                document_type = "Legal Document"  # Default
+                if parsed_analysis.get("recommendations") and len(parsed_analysis["recommendations"]) > 0:
+                    first_rec = parsed_analysis["recommendations"][0]
+                    if "document is" in first_rec or "document type" in first_rec.lower():
+                        document_type = first_rec.split("is", 1)[1].split(".")[0].strip() if "is" in first_rec else document_type
+                
+                
                 
             except ValueError as ve:
                 # Handle non-legal document error
@@ -437,6 +455,7 @@ async def websocket_upload_endpoint(websocket: WebSocket):
                     "file_name": filename,
                     "file_type": metadata.get('filetype', 'document'),
                     "file_extension": metadata.get('extension', ''),
+                    "document_type": document_type,
                  
                 },
                 "analysis": parsed_analysis,
@@ -775,3 +794,53 @@ async def websocket_template_endpoint(websocket: WebSocket):
         print("Template AI client disconnected")
     except Exception as e:
         print(f"Template AI WebSocket error: {str(e)}")
+
+
+@app.websocket("/ws/template_cleaner")
+async def websocket_template_cleaner_endpoint(websocket: WebSocket):
+    await websocket.accept()
+    
+    try:
+        while True:
+            try:
+                data = await websocket.receive_json()
+                
+                if not data.get('content'):
+                    await websocket.send_json({
+                        "status": "error",
+                        "message": "Missing content field",
+                        "done": True
+                    })
+                    continue
+
+                template_content = data.get('content')
+                
+                # Process with your LLM
+                try:
+                    # Replace remove_chabot_Texts with generate_content
+                    response = await llm_service.remove_chatbot_texts(template_content)
+                    response_json = json.loads(response)
+                    print(response_json)
+                    await websocket.send_json({
+                        "status": "success", 
+                        "data": response_json["content"],
+                        "title": response_json["title"],
+                        "done": True
+                    })
+                except Exception as e:
+                    print(f"[Template Cleaner] Error: {str(e)}")
+                    await websocket.send_json({
+                        "status": "error",
+                        "message": f"Failed to process template: {str(e)}",
+                        "done": True
+                    })
+            except json.JSONDecodeError:
+                # ...existing error handling...
+                await websocket.send_json({
+                    "status": "error",
+                    "message": "Invalid JSON format",
+                    "done": True
+                })
+                
+    except WebSocketDisconnect:
+        print("Template cleaner client disconnected")        

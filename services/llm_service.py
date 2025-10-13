@@ -190,24 +190,6 @@ class LLMService:
             print(f"[ERROR] Error type: {type(e).__name__}")
             return query
 
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
             
     def validate_legal_document(self, text: str) -> bool:
    
@@ -229,7 +211,7 @@ class LLMService:
             Do not include any other text in your response.
             
             Text to analyze:
-            {text[:500]} 
+            {text} 
          
             """
             
@@ -239,34 +221,124 @@ class LLMService:
         except Exception as e:
             print(f"Error in validate_legal_document: {e}")
             return False
-        
+    
+    def _get_related_philippine_laws(self, text: str, document_type: str) -> List[str]:
+        """Find Philippine laws related to the document content."""
+        try:
+            # Extract key legal concepts
+            legal_concepts_prompt = f"""
+            Extract 3-5 key legal concepts or topics from this {document_type}.
+            Focus on elements that would be governed by Philippine laws.
+            
+            Document excerpt:
+            {text[:3000]}
+            
+            Return ONLY a comma-separated list of key legal concepts (e.g., "property ownership, inheritance, land rights").
+            """
+            
+            concepts_response = self.model.generate_content(
+                legal_concepts_prompt,
+                generation_config=genai.types.GenerationConfig(
+                    temperature=0.2,
+                    top_p=0.95,
+                    top_k=40,
+                    max_output_tokens=100
+                )
+            )
+            
+            legal_concepts = concepts_response.text.strip() if hasattr(concepts_response, 'text') else ""
+            
+            # Format web search query
+            search_query = f"Philippine laws related to {document_type} {legal_concepts}"
+            
+            # Use the SearchService to perform web search
+            from .search_service import SearchService
+            search_service = SearchService()
+            web_results = search_service.web_search(search_query)
+            
+            # Extract relevant law names using LLM
+            laws_prompt = f"""
+            Extract names of specific Philippine laws, acts, or legal codes relevant to a {document_type} involving {legal_concepts}.
+            
+            Search results:
+            {web_results[:5] if web_results else 'No search results available'}
+            
+            Return a list of ONLY the most relevant Philippine laws, codes, or acts by name.
+            Format: ["Law 1", "Law 2", "Law 3"]
+            Maximum 5 laws.
+            """
+            
+            laws_response = self.model.generate_content(laws_prompt)
+            
+            # Parse the response to extract law names
+            if hasattr(laws_response, 'text'):
+                laws_text = laws_response.text.strip()
+                # Extract content within brackets
+                import re
+                match = re.search(r'\[(.*?)\]', laws_text)
+                if match:
+                    laws = [law.strip().strip('"\'') for law in match.group(1).split(',')]
+                    return [law for law in laws if law]  # Filter out empty items
+            
+            return []
+            
+        except Exception as e:
+            print(f"Error finding related laws: {e}")
+            return []
 
 
-    def summarize_text(self, text: str, language: str = "English") -> str:
+    def summarize_text(self, text: str, language: str = "English", include_related_laws: bool = True) -> str:
         """
         Analyze legal text and provide comprehensive, easy-to-understand insights.
         
         Args:
             text (str): The text to analyze
             language (str): The language to use (default: English)
+            include_related_laws (bool): Whether to include related Philippine laws
             
         Returns:
             str: JSON string containing structured analysis
-            
-        Raises:
-            ValueError: If the text is not related to legal documents
         """
         try:
             # First validate if it's a legal document
             if not self.validate_legal_document(text):
                 raise ValueError("The uploaded document is not a legal document. Please upload only legal documents, contracts, or law-related documents.")
 
-            prompt = f"""
-            Analyze the following legal document and provide a comprehensive but easy-to-understand analysis in {language}.
+            # First pass - document type classification and initial analysis
+            classification_prompt = f"""
+            Analyze this legal document and provide a single phrase classifying its type.
+            Document types include: Contract, Agreement, Law, Statute, Affidavit, Deed, Court Order, Petition, Complaint, etc.
+            Be specific (e.g., "Employment Contract", "Lease Agreement", "Property Deed").
             
-            Your response MUST be in valid JSON format with these exact keys,  with all content in {language}:
+            Document content:
+            {text[:2000]}
+            
+            Respond with ONLY the document type as a single phrase.
+            """
+            
+            document_type_response = self.model.generate_content(
+                classification_prompt,
+                generation_config=genai.types.GenerationConfig(
+                    temperature=0.1,
+                    top_p=0.95,
+                    top_k=40,
+                    max_output_tokens=50
+                )
+            )
+            document_type = document_type_response.text.strip() if hasattr(document_type_response, 'text') else "Legal Document"
+            
+            # Get relevant Philippine laws if requested
+            related_laws = []
+            if include_related_laws:
+                related_laws = self._get_related_philippine_laws(text, document_type)
+                
+            # Full document analysis prompt
+            prompt = f"""
+            Analyze the following {document_type} and provide a comprehensive but easy-to-understand analysis in {language}.
+            
+            Your response MUST be in valid JSON format with these exact keys, with all content in {language}:
             {{
-                "summary_highlights": "Brief explanation here",
+                "summary_highlights": "Brief explanation here including classification as {document_type} and mentions of related Philippine laws",
                 "key_clauses": ["Point 1", "Point 2", ...],
                 "actionable_insights": ["Action 1", "Action 2", ...],
                 "potential_risks": ["Risk 1", "Risk 2", ...],
@@ -274,42 +346,30 @@ class LLMService:
             }}
 
             Guidelines for each section:
-            1. "summary_highlights": A brief, simple explanation of what this document is about and its main purpose
-            - Use simple language
-            - Avoid complex legal terms where possible
-            - Explain as if talking to someone with no legal background
+            1. "summary_highlights": A brief explanation of this document's purpose and type
+            - Clearly state this is a {document_type}
+            - Mention these related Philippine laws if relevant: {", ".join(related_laws) if related_laws else "none identified"}
+            - Use simple language avoiding complex legal terms
 
             2. "key_clauses": List the most important parts of the document
-            - What are the main points everyone should know?
-            - What are the core obligations or rights?
-            - What actions are required from each party?
+            - Focus on core obligations, rights, requirements
 
-            3. "actionable_insights": What needs to be done?
-            - List specific actions required
-            - Include deadlines if any
-            - Who needs to do what?
+            3. "actionable_insights": What actions are required based on this document
+            - Include deadlines, requirements, and responsibilities
 
-            4. "potential_risks": What should people be careful about?
-            - Highlight important warnings
-            - Point out obligations that could be challenging
-            - Mention potential consequences of non-compliance
-            - Flag any unusual or strict requirements
+            4. "potential_risks": Important legal considerations and warnings
+            - Include consequences of non-compliance with this {document_type}
+            - Highlight unusual or strict requirements
 
-            5. "recommendations": Practical advice
-            - What steps should be taken now?
-            - What should be reviewed carefully?
-            - What professional help might be needed?
-            - How to protect one's interests?
-
-            Each section should:
-            - Use simple, clear language
-            - Avoid complex legal jargon (if used, explain in parentheses)
-            - Be direct and actionable
-            - Focus on practical implications
+            5. "recommendations": Practical advice specific to this {document_type} type
+            - First recommendation should explain what type of document this is and its standard legal usage
+            - Include advice on proper handling of this specific type of document
+            - Mention professional help needed for this document type
 
             Text to analyze:
             {text}
-
+        
+            
             Remember to provide your response in proper JSON format with the exact structure shown above.
             """
             
@@ -799,6 +859,7 @@ class LLMService:
         FORMAT YOUR RESPONSE AS THE TEMPLATE TEXT ONLY.
         DO NOT include any explanations, JSON, or other content.
         """
+    
     def _create_customize_prompt(self, template_content: str, customization_request: str) -> str:
         return f"""
         Customize this template according to the following request:
@@ -845,3 +906,71 @@ class LLMService:
         Return only the modified template with any necessary [LEGAL_NOTE] or [PLACEHOLDER] markers.
         Do not include any other text, questions, or explanations.
         """
+    async def remove_chatbot_texts(self, template_content: str) -> str:
+        """Clean a template by removing explanatory text and extract a suitable title."""
+        try:
+            print("[LLM] Cleaning template content...")
+            
+            prompt = f"""
+            You are a template cleaning assistant. Extract ONLY the document template content from this text and generate an appropriate title.
+                    
+            INSTRUCTIONS:
+            1. Remove all explanatory text, introductions, and non-template content
+            2. Keep ALL formatting intact for the template itself
+            3. Remove phrases like "Here's your template:", "I've created a template for you", etc.
+            4. Preserve all placeholders and fields that need to be filled
+            5. Generate an appropriate title for this template (e.g., "Employment Contract", "Deed of Sale", "Power of Attorney")
+            6. Return the title on the first line prefixed with "TITLE: "
+            7. Return the clean template content after the title, separated by a blank line
+            
+            Text to clean:
+            {template_content}
+            
+            Response format:
+            TITLE: [Appropriate title for the template]
+
+            [Clean template content starts here...]
+            """
+            
+            # Process with the language model
+            response = self.model.generate_content(
+                prompt,
+                generation_config=genai.types.GenerationConfig(
+                    temperature=0.1,  # Low temperature for deterministic output
+                    top_p=0.95,
+                    top_k=40,
+                    max_output_tokens=8192,  # Allow larger output for templates
+                )
+            )
+            
+            if hasattr(response, 'text') and response.text:
+                # Clean up response
+                cleaned_response = response.text.strip()
+                
+                # Remove markdown code blocks if present
+                if cleaned_response.startswith('```') and cleaned_response.endswith('```'):
+                    cleaned_response = cleaned_response[3:-3].strip()
+                
+                # Extract title and content
+                title = ""
+                content = cleaned_response
+                
+                # Check if response follows the expected format
+                lines = cleaned_response.split('\n')
+                if lines and lines[0].strip().startswith("TITLE:"):
+                    title = lines[0].replace("TITLE:", "").strip()
+                    content = '\n'.join(lines[2:]).strip()  # Skip title line and blank line
+                
+                # Format as JSON
+                result = json.dumps({
+                    "title": title,
+                    "content": content
+                })
+                
+                return result
+            else:
+                raise ValueError("Model returned empty response")
+                
+        except Exception as e:
+            print(f"[ERROR] Template cleaning error: {str(e)}")
+            raise ValueError(f"Failed to clean template: {str(e)}")
