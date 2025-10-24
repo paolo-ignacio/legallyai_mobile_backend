@@ -33,6 +33,17 @@ class LLMService:
             print(f"[ERROR] Failed to initialize LLM Service: {str(e)}")
             raise
     def generate_response(self, query: str, search_results: List[dict], conversation_history: List[dict]):
+
+        web_sources = [r for r in search_results if r.get("source_type") == "web"]
+        rag_sources = [r for r in search_results if r.get("source_type") != "web"]
+        
+        source_info = ""
+        if rag_sources:
+            source_info += "Information from our legal database:\n" + self._format_sources(rag_sources)
+        if web_sources:
+            source_info += "\nSupplemental information from the web:\n" + self._format_sources(web_sources)
+            source_info += "\nNote: Web sources may not be as reliable as our verified legal database."
+        
         try:
             print("[LLM] Preparing context and prompt...")
             context_text = "\n\n".join([
@@ -55,7 +66,7 @@ class LLMService:
             Current query: {query}
 
             Instructions for Response:
-            You are a legal assistant providing information about laws and legal concepts.
+            You are a legal assistant providing information about laws, legal concepts, and giving advices like a lawyer would.
             Focus on giving factual, objective information from the provided context.
             
             1. If asked about specific laws:
@@ -67,9 +78,12 @@ class LLMService:
             - Provide clear, factual explanations
             - Use simple language
             - Stay neutral and objective
-            
-            3. If the query isn't law-related:
-            - Respond with "Sorry, I can only assist with law-related queries such as explaining legal terms or the provisions of certain laws in the Philippines and I am not able to provide legal advice."
+            3. If asked for advices for a scenario, provide an advices that applies Philippines laws based on the question given.
+            - Give precaution that they still need to consult lawyer.
+            - Always reference the chat history if the current result of context is not related to the questions asked. 
+                If no chat history, always reference the context given.
+            4. If the query isn't law-related or law advices or law screnario:
+            - Respond with "Sorry, I can only assist with law-related queries such as explaining legal terms, legal advices, or the provisions of certain laws in the Philippines."
             
             FORMATTING RULES:
             - Do not use asterisks (*) for emphasis or bullets
@@ -148,17 +162,17 @@ class LLMService:
             print(f"[LLM] Sanitizing query: {query}")
             
             prompt = f"""
-            You are a legal assistant. Your task is to correct and standardize this query.
-            Keep the response focused only on legal terminology and concepts.
+            You are a legal assistant. Your task is to correct spellng mistakes and standardize this query.
+            
             
             Rules:
             1. Fix spelling mistakes
-            2. Standardize legal terms
-            3. Keep numbers unchanged
-            4. Return only the corrected query
-            5. Just correct the typogrpahical errors
-            
+            2. Keep numbers unchanged
+            3. Return only the corrected query
+            4. Just correct the typogrpahical errors
             Query: {query}
+            
+            Corrected query (ONLY fix typos, preserve abbreviations):
             """
             
             print("[LLM] Sending sanitization request...")
@@ -189,30 +203,105 @@ class LLMService:
             print(f"[ERROR] Sanitization error: {str(e)}")
             print(f"[ERROR] Error type: {type(e).__name__}")
             return query
-
+    def _format_sources(self, sources: List[dict]) -> str:
+        """Format a list of sources (from RAG or web) into a readable string."""
+        if not sources:
+            return "No sources available."
             
-    def validate_legal_document(self, text: str) -> bool:
-   
+        formatted_sources = []
+        for idx, source in enumerate(sources, 1):
+            # Create a header with source number and title
+            header = f"Source {idx}: {source.get('title', 'Untitled')}"
+            
+            # For RAG sources, include law/act information if available
+            if source.get("act_type") and source.get("act_number"):
+                header += f" - {source.get('act_type')} No. {source.get('act_number')}"
+                if source.get("approval_date"):
+                    header += f" ({source.get('approval_date')})"
+            
+            # For web sources, include the URL
+            if source.get("source_type") == "web" and source.get("url"):
+                header += f"\nURL: {source.get('url')}"
+            
+            # Add the content
+            content = source.get("content", "No content available")
+            # Truncate very long content
+            if len(content) > 1000:
+                content = content[:997] + "..."
+                
+            # Combine header and content
+            formatted_source = f"{header}\n{content}\n"
+            formatted_sources.append(formatted_source)
+            
+        return "\n".join(formatted_sources)
+    
+    def validate_legal_document(self, text: str) -> bool: 
         try:
             prompt = f"""
             Analyze if the following text is related to legal documents, contracts, or law.
             Rules for validation:
-            1. Must be related to:
-               - Legal documents (e.g., affidavits, petitions, court documents)
-               - Contracts or agreements
-               - Laws, statutes, or regulations
-               - Legal proceedings or court cases
-               - Government official documents
-               - Legal rights and obligations
-            2. Should contain legal terminology or references
-            3. Must have formal document structure or legal context
             
-            Only respond with "YES" if it meets the criteria, "NO" if it doesn't.
+            1. Document Category - Must be related to:
+            - Legal documents (e.g., affidavits, petitions, court documents)
+            - Contracts or agreements
+            - Laws, statutes, or regulations
+            - Legal proceedings or court cases
+            - Government official documents
+            - Legal rights and obligations
+            
+            2. Legal Terminology & References:
+            - Should contain legal terms and phrases
+            - May include citations to laws, cases, or statutes
+            - May contain legal definitions sections
+            - Presence of technical legal language
+            
+            3. Document Structure:
+            - Must have formal document structure or legal context
+            - May contain numbered paragraphs/sections
+            - May have hierarchical organization (Articles, Sections, Subsections)
+            - May include formal headings and subheadings
+            - May follow standardized legal formatting
+            
+            4. Authentication Elements - Look for:
+            - Signatures, notarizations, seals
+            - Official letterheads or watermarks
+            - Certification statements
+            - Attestation clauses
+            
+            5. Jurisdictional Indicators:
+            - References to specific courts or jurisdictions
+            - Citations to applicable laws, codes, or regulations
+            - Venue statements
+            - Governing law provisions
+            
+            6. Identification Elements:
+            - Case numbers, docket numbers
+            - Filing dates and reference numbers
+            - Document ID systems
+            - Matter references
+            
+            7. Execution Components:
+            - Witness blocks
+            - Dated signature lines
+            - Acknowledgment sections
+            - Execution date clauses
+            
+            8. Legal Effect Language:
+            - Enforceability clauses
+            - Remedy/penalty sections
+            - Rights and obligations clearly defined
+            - Legal consequences stated
+            
+            9. Text Quality Requirements:
+            - Must NOT contain mostly unintelligible or garbled text
+            - Document must be generally readable and coherent
+            - Random character sequences or predominantly nonsensical content disqualifies the document
+            
+            Only respond with "YES" if it meets sufficient criteria to be classified as a legal document, "NO" if it doesn't.
             Do not include any other text in your response.
             
             Text to analyze:
             {text} 
-         
             """
             
             response = self.model.generate_content(prompt)
@@ -745,6 +834,8 @@ class LLMService:
             info += f"  Description: {template.get('description', 'No description')}\n"
             template_info.append(info)
         return "\n".join(template_info)
+    
+
     async def analyze_template(self, template_content: str, mode: str, customization_request: str = None) -> str:
         """Analyze or customize template content"""
         try:
@@ -772,19 +863,88 @@ class LLMService:
 
     # def _create_guide_prompt(self, template_content: str) -> str:
     #     return f"""
-    #     Analyze this template and identify all fields that need to be filled:
+    #     You are a legal document expert. Analyze this template and identify ALL fields that need to be filled:
         
     #     Template Content:
     #     {template_content}
         
-    #     Please provide a clear response in this format:
-    #     Make sure sure that each fields have clear indication
-    #     "The required fields are: [list fields here]. You can provide your answers as: [instructions on how to provide answers]"
+    #     INSTRUCTIONS:
+    #     1. Identify EVERY field in the template that requires user input, even if the field already has a value
+    #     2. Include fields even if they already have placeholder/default values, but leave fields that are for signatures
+            
+    #     3. Group related fields into a single field if they are logically connected
+    #     - For example, if a date is split into day, month, and year fields, combine them into one field like "Affidavit Swearing Date (Day/ Month/ Year)"
+    #     - Similarly, group fields like "Location of Affidavit Execution" into one field if they are logically connected
+    #     4. For fields that may require multiple entries (e.g., deliverables), specify that clearly
+    #     - Use a format like "Deliverables (List all items or services to be delivered. Each item should be described clearly and concisely)"
+    #     5. For fields with predefined choices (e.g., Marital Status), list all available options
+    #    - Use a format like "Marital Status (Choose one: Married/ Single/ Divorced/ Widowed)"
+    #     6. Also add the last value of the missing fields
+    #     6. For each field, provide a clear explanation of:
+    #     - What information is expected
+    #     - Why this information is needed
+    #     - Use commas to separate the fields (Field1(explanation)[old value], Field2(explanation, etc.))
+    #     - Avoid using any commas in the explanation of the fields
         
-    #     Make the response clear and easy to understand.
+
+    #     For example:
+    #     - For a date field: "Effective Date (date when the contract is effective)"
+    #     - For a name field: "Party Name (Name of someone in the clause)"
+    #     - For a list field: "Deliverables (List all items or services to be delivered. Each item should be described clearly and concisely)"
+
+    #     Format your response like this:
+    #     "The required fields are: Field1 (short and concise explanation of what this field is for), Field2 (short and concise explanation of what this field is for), etc."
+        
+    #     Make the response clear and comprehensive.
     #     Do not use JSON format.
-    #     Keep it in a single paragraph.
+    #     List all fields in a single paragraph with clear explanations in parentheses.
     #     """
+
+    # def _create_guide_prompt(self, template_content: str) -> str:
+    #     return f"""
+    #     You are a legal document expert. Analyze this template and identify ALL fields that need to be filled:
+        
+    #     Template Content:
+    #     {template_content}
+        
+    #     INSTRUCTIONS:
+    #     1. Identify EVERY field in the template that requires user input
+    #     2. Include fields even if they already have values, showing current values in square brackets
+    #     3. Skip signature fields unless they contain pre-filled names
+            
+    #     4. Group related fields into a single field if they are logically connected
+    #     - For example: "Affidavit Date (When this document will be sworn)[Current: 15 January 2024]"
+    #     - Or: "Contract Location (City and country of execution)[Current: Manila, Philippines]"
+        
+    #     5. For fields with multiple entries:
+    #     - Format as: "Field Name (explanation)[Current Values: value1, value2, ...]"
+    #     - Example: "Witnesses (Names of document witnesses)[Current: Juan Dela Cruz, Maria Santos]"
+        
+    #     6. For fields with choices:
+    #     - Format as: "Field (Choose from: option1/option2/etc.)[Current: selected_option]"
+    #     - Example: "Marital Status (Choose: Single/Married/Divorced/Widowed)[Current: Married]"
+        
+    #     7. For empty fields:
+    #     - Format as: "Field Name (explanation)[Empty]"
+    #     - Example: "Rental Amount (Monthly payment in PHP)[Empty]"
+
+    #     FORMATTING RULES:
+    #     - Each field should follow this format: "Field Name (explanation)[Current: value or Empty]"
+    #     - Avoid using commas within the explanation part
+    #     - Use semicolons to separate different fields
+    #     - Group related fields together
+        
+    #     EXAMPLES:
+    #     - "Party Name (Full legal name of the first party)[Current: John Smith]"
+    #     - "Contract Date (Effective date of agreement)[Current: 01/15/2024]"
+    #     - "Payment Terms (Payment schedule and method)[Empty]"
+    #     - "Witnesses (Names of all witnesses present)[Current: Juan Dela Cruz; Maria Santos]"
+
+    #     Format your response as a single paragraph, with fields separated by semicolons.
+    #     Do not use JSON format or bullet points.
+    #     Include ALL fields that need input, whether they are currently filled or empty.
+    #     """
+
     def _create_guide_prompt(self, template_content: str) -> str:
         return f"""
         You are a legal document expert. Analyze this template and identify ALL fields that need to be filled:
@@ -793,36 +953,81 @@ class LLMService:
         {template_content}
         
         INSTRUCTIONS:
-        1. Identify EVERY field in the template that requires user input, even if the field already has a value
-        2. Include fields even if they already have placeholder/default values, but leave fields that are for signatures
+        1. Identify EVERY field in the template that requires user input
+        2. Include fields even if they already have values, showing current values in square brackets
+        3. Skip signature fields unless they contain pre-filled names
             
-        3. Group related fields into a single field if they are logically connected
-        - For example, if a date is split into day, month, and year fields, combine them into one field like "Affidavit Swearing Date (Day/ Month/ Year)"
-        - Similarly, group fields like "Location of Affidavit Execution" into one field if they are logically connected
-        4. For fields that may require multiple entries (e.g., deliverables), specify that clearly
-        - Use a format like "Deliverables (List all items or services to be delivered. Each item should be described clearly and concisely)"
-        5. For fields with predefined choices (e.g., Marital Status), list all available options
-       - Use a format like "Marital Status (Choose one: Married/ Single/ Divorced/ Widowed)"
-        6. For each field, provide a clear explanation of:
-        - What information is expected
-        - Why this information is needed
-        - Use commas to separate the fields (Field1(explanation), Field2(explanation, etc.))
-        - Avoid using any commas in the explanation of the fields
-        
+        4. Date Field Handling - IMPORTANT:
+        - ALWAYS combine separate day, month, and year fields into a single date field, especially if day, month, or year are related to each other to form a full date
+        - Example 1: If you see "Day: [] Month: [] Year: []" → combine as "Date (Complete date)[Empty]"
+        - Example 2: If you see "Day: [15] Month: [January] Year: [2024]" → combine as "Date (Complete date)[Current: 15 January 2024]"
 
-        For example:
-        - For a date field: "Effective Date (date when the contract is effective)"
-        - For a name field: "Party Name (Name of someone in the clause)"
-        - For a list field: "Deliverables (List all items or services to be delivered. Each item should be described clearly and concisely)"
+        SPECIFIC DATE EXAMPLES:
+        ❌ INCORRECT (separate fields):
+        - "Contract Day (Day of signing)[Current: 15]"
+        - "Contract Month (Month of signing)[Current: January]"
+        - "Contract Year (Year of signing)[Current: 2024]"
 
-        Format your response like this:
-        "The required fields are: Field1 (short and concise explanation of what this field is for), Field2 (short and concise explanation of what this field is for), etc."
+        ✓ CORRECT (combined field):
+        - "Contract Date (Complete date of signing)[Current: 15 January 2024]"
+
+        5. Field Types - CRITICAL:
+        a) DROPDOWN Fields:
+        - If there are two or more choices for a field. Make them Dropdown fields
+        - Format as: "Field Name (Choose only one: option1/option2/etc.)[DROPDOWN: current_selection or Empty]"
+        - Example: "Civil Status (Choose only one: Single/Married/Widowed/Divorced)[DROPDOWN: Empty]"
+        - Example: "Payment Terms (Choose only one: Monthly/Quarterly/Annually)[DROPDOWN: Current: Monthly]"
+
+        b) EXPANDABLE LIST Fields: For lists where the user can add more items.
+        - **Values inside the list MUST be separated by commas.**
+        - Format: "Field Name/s (explanation)[EXPANDABLE_LIST: value1, value2, value3 or Empty]"
+        - Example: "Witness/s (Names of document witnesses)[EXPANDABLE_LIST: Juan Dela Cruz, Maria Santos]"
+        - Example: "Duty/s (List of job responsibilities)[EXPANDABLE_LIST: Prepare reports, Attend meetings, Manage team]"
+        - Example: "Child/ren (Full names of all children)[EXPANDABLE_LIST: Empty]"
         
-        Make the response clear and comprehensive.
-        Do not use JSON format.
-        List all fields in a single paragraph with clear explanations in parentheses.
+        FIELD TYPE EXAMPLES:
+        ✓ Dropdown fields:
+        - "Employment Type (Choose only one: Full-time/Part-time/Contract)[DROPDOWN: Empty]"
+        - "Gender (Choose only one: Male/Female/Other)[DROPDOWN: Current: Male]"
+
+        
+        6. Field Name Formatting - CRITICAL:
+        - NEVER use parentheses in field names
+        - Use forward slash + 's' for plurals (e.g., "Passport Number/s" not "Passport Number(s)")
+        - Reserve parentheses () ONLY for field explanations
+        
+        CORRECT Field Name Format:
+        ✓ "Affiant Name/s (Full name of person/s making the affidavit)[Empty]"
+        ✓ "Passport Number/s (Identification numbers from passports)[Empty]"
+        ✓ "Citizenship/s (Countries of citizenship)[Empty]"
+        
+        INCORRECT Field Name Format:
+        ❌ "Affiant Name(s) (Full name of person making the affidavit)[Empty]"
+        ❌ "Passport Number(s) (Identification numbers)[Empty]"
+        ❌ "Citizenship(s) (Countries of citizenship)[Empty]"
+        
+        7. For fields with multiple entries:
+        - Format as: "Field Name/s (explanation)[Current Values: value1, value2, ...]"
+        - Example: "Witness/s (Names of document witnesses)[Current: Juan Dela Cruz; Maria Santos]"
+        
+        8. For fields with choices:
+        - Format as: "Field Name (Choose from: option1/option2/etc.)[Current: selected_option]"
+        
+        9. For empty fields:
+        - Format as: "Field Name (explanation)[Empty]"
+
+        FORMATTING RULES:
+        - Field format: "Field Name (explanation)[Current: value or Empty]"
+        - Use forward slash + 's' for plural field names
+        - NEVER use parentheses in the field name part
+        - Use parentheses ONLY for explanations
+        - Use semicolons to separate different fields
+        - Group related fields together
+        
+        Format your response as a single paragraph, with fields separated by semicolons.
+        Do not use JSON format or bullet points.
+        Include ALL fields that need input, whether they are currently filled or empty.
         """
-
     def _create_complete_prompt(self, template_content: str, field_values: str) -> str:
         return f"""
         Complete this template with the provided field values:

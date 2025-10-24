@@ -41,21 +41,37 @@ class SearchService:
             return sorted(all_results, key=lambda x: x["relevance_score"], reverse=True)[:top_k]
         
         return rag_results
-    def web_search(query):
-        results = []
-        response = tavily_client.search(query, max_results=10)
-        search_results = response.get("results", [])
+    def web_search(self, query):  # Fixed: proper parameter definition
+        """Search the web using Tavily API and process results."""
+        try:
+            print(f"[SEARCH] Web searching for: {query}")
+            results = []
+            response = tavily_client.search(query + " in the Philippines", max_results=10, country='philippines', snippet_size='large')
+            search_results = response.get("results", [])
 
-        for result in search_results:
-            donwloaded = trafilatura.fetch_url(result.get("url"))
-            content = trafilatura.extract(donwloaded, include_comments = False)
-
-            results.append({
-                "title": result.get("title"),
-                "url": result.get("url"),
-                "content" : content
-            })
-        return results
+            for result in search_results:
+                try:
+                    downloaded = trafilatura.fetch_url(result.get("url"))
+                    content = trafilatura.extract(downloaded, include_comments=False)
+                    
+                    results.append({
+                        "title": result.get("title", "Web Result"),
+                        "url": result.get("url", ""),
+                        "content": content or result.get("snippet", ""),
+                        "act_type": "",  # Empty placeholders to match RAG result format
+                        "act_number": "",
+                        "approval_date": ""
+                    })
+                except Exception as fetch_error:
+                    print(f"[SEARCH] Error processing web result: {str(fetch_error)}")
+                    
+            print(f"[SEARCH] Web search returned {len(results)} results")
+            return results
+            
+        except Exception as e:
+            print(f"[SEARCH] Web search error: {str(e)}")
+            raise Exception(f"Query is too long, try query that is less than 400 characters.")
+            return []  # Return empty list on failure
 
     def get_embedding(self, text):
         """Generate embeddings using Sentence Transformers."""
@@ -98,6 +114,108 @@ class SearchService:
         except Exception as e:
             print(f"Search error: {str(e)}")
             return []
+    def enhanced_search_template(self, query: str, top_k: int = 5):
+        """Search for templates with RAG fallback to web search"""
+        # First try RAG
+        rag_results = self.vector_search_template(query, top_k)
+        
+        # Extract keywords from query for relevance check
+        query_keywords = set([word.lower() for word in query.split() if len(word) > 2])
+        
+        # Check if results contain query keywords in title or content
+        relevant_results = 0
+        for result in rag_results:
+            title_content = (result.get('title', '') + ' ' + result.get('description', '') + ' ' + result.get('content', '')).lower()
+            if any(keyword in title_content for keyword in query_keywords):
+                relevant_results += 1
+        
+        # Check for low similarity scores
+        has_low_similarity = False
+        if rag_results:
+            top_score = max([r.get('relevance_score', 0) for r in rag_results])
+            has_low_similarity = top_score < 0.7  # Changed from 0.8 to 0.7
+            if has_low_similarity:
+                print(f"[SEARCH] Template: Top relevance score {top_score} below threshold (0.7)")
+        
+        # Determine if web search is needed
+        need_web_search = (
+            len(rag_results) < 1 or           # No template results
+            relevant_results < 1 or           # No relevant results
+            has_low_similarity or             # Low similarity score below 0.7
+            "create" in query.lower()         # User wants to create something new
+        )
+        
+        # Add web results if needed
+        if need_web_search:
+            print(f"[SEARCH] Adding web template search for: {query} (found {len(rag_results)} results, {relevant_results} relevant)")
+            web_results = self.web_search(f"{query} contract")
+            
+            # Process web results to look like template results
+            processed_web_results = []
+            for result in web_results:
+                processed_web_results.append({
+                    "title": result.get("title", "Web Template"),
+                    "id": result.get("url", ""),
+                    "content": result.get("content", ""),
+                    "relevance_score": 0.7,  # Lower score than RAG results
+                    "description": result.get("snippet", "Template from web search"),
+                    "source_type": "web"
+                })
+                
+            # Combine results
+            all_results = rag_results + processed_web_results
+            # Sort by relevance score like in enhanced_search
+            return sorted(all_results, key=lambda x: x["relevance_score"], reverse=True)[:top_k]
+        
+        return rag_results
+    def enhanced_search(self, query: str, top_k: int = 5):
+        """Search using both RAG and web search when appropriate"""
+        # First try RAG
+        rag_results = self.vector_search(query, top_k)
+    
+    # Extract keywords from query for relevance check
+        query_keywords = set([word.lower() for word in query.split() if len(word) > 2])
+        
+        # Check if results contain query keywords in title or content
+        relevant_results = 0
+        for result in rag_results:
+            title_content = (result.get('title', '') + ' ' + result.get('content', '')).lower()
+            if any(keyword in title_content for keyword in query_keywords):
+                relevant_results += 1
+        
+        # Check for low similarity scores
+        has_low_similarity = False
+        if rag_results:
+            top_score = max([r.get('relevance_score', 0) for r in rag_results])
+            has_low_similarity = top_score < 0.7  # Use 0.7 as threshold
+            if has_low_similarity:
+                print(f"[SEARCH] Top relevance score {top_score} below threshold (0.7)")
+        
+        # Determine if web search is needed
+        need_web_search = (
+            len(rag_results) < 2 or          # Not enough results
+            relevant_results < 1 or          # No relevant results
+            has_low_similarity or            # Low similarity score
+            "recent" in query.lower() or     # User wants recent info
+            "latest" in query.lower() or     # User wants latest info
+            "news" in query.lower()          # User wants news
+        )
+        
+        # Add web results if needed
+        if need_web_search:
+            print(f"[SEARCH] Adding web search for: {query} (found {len(rag_results)} results, {relevant_results} relevant)")
+            web_results = self.web_search(query)
+            
+            # Mark web results
+            for result in web_results:
+                result["source_type"] = "web"
+                result["relevance_score"] = 0.7  # Lower confidence than RAG
+                
+            # Combine results
+            all_results = rag_results + web_results
+            return sorted(all_results, key=lambda x: x["relevance_score"], reverse=True)[:top_k]
+        
+        return rag_results
         
 
     def vector_search_template(self, query: str, top_k: int = 10):

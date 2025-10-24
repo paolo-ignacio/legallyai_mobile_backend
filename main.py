@@ -202,13 +202,15 @@ async def websocket_chat_endpoint(websocket: WebSocket):
 
                 # Search vector database with sanitized query
                 try:
-                    search_results = search_service.vector_search(sanitized_query)
+                    # search_results = search_service.vector_search(sanitized_query)
+                    # sorted_results = sort_source_service.sort_sources(sanitized_query, search_results)
+                    search_results = search_service.enhanced_search(sanitized_query)
                     sorted_results = sort_source_service.sort_sources(sanitized_query, search_results)
                 except Exception as e:
                     print(f"Search error: {e}")
                     await websocket.send_json({
                         "type": "content",
-                        "data": "Error: Something happened. Please try again later.",
+                        "data": f"Error: {e}",
                         "done": True,
                         "chat_id": chat_id
                     })
@@ -651,7 +653,8 @@ async def template_chat_endpoint(websocket: WebSocket):
 
                 # Search vector database with sanitized query
                 try:
-                    search_results = search_service.vector_search_template(sanitized_query)
+                    search_results = search_service.enhanced_search_template(sanitized_query)
+                    # search_results = search_service.vector_search_template(sanitized_query)
                     sorted_results = sort_source_service.sort_sources(sanitized_query, search_results)
                 except Exception as e:
                     print(f"Search error: {e}")
