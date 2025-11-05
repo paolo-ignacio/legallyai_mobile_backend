@@ -32,6 +32,15 @@ class LLMService:
         except Exception as e:
             print(f"[ERROR] Failed to initialize LLM Service: {str(e)}")
             raise
+
+    def _handle_llm_exceptions(self, e: Exception):
+        """Centralized handler for critical LLM exceptions."""
+        error_str = str(e).lower()
+        # Check for authentication, grant, JWT, or severe timeout errors
+        if 'invalid_grant' in error_str or 'jwt' in error_str or '503' in error_str or 'timeout' in error_str:
+            print(f"[FATAL_LLM_ERROR] Critical authentication or connection error: {e}")
+            # Raise a specific error to be caught by the API endpoints
+            raise PermissionError(f"LLM service authentication or connection failed: {e}")
     def generate_response(self, query: str, search_results: List[dict], conversation_history: List[dict]):
 
         web_sources = [r for r in search_results if r.get("source_type") == "web"]
@@ -153,7 +162,11 @@ class LLMService:
                 yield "I apologize, but I need to keep my responses focused on legal topics. Please ask a law-related question."
             else:
                 yield "Error: Something happened. Please try again later."
+        except Exception as e:
+            self._handle_llm_exceptions(e)
 
+            print(f"[ERROR] Error in generate_response: {str(e)}")
+            print(f"[ERROR] Error type: {type(e).__name__}")
         finally:
             print("[LLM] Response generation completed")
     def sanitize_query(self, query: str) -> str:
@@ -197,6 +210,13 @@ class LLMService:
                     
             except Exception as generation_error:
                 print(f"[ERROR] Generation error: {str(generation_error)}")
+                return query
+            except Exception as e:
+                # Add the centralized exception handler here
+                self._handle_llm_exceptions(e)
+
+                print(f"[ERROR] Sanitization error: {str(e)}")
+                print(f"[ERROR] Error type: {type(e).__name__}")
                 return query
                 
         except Exception as e:
@@ -305,9 +325,24 @@ class LLMService:
             """
             
             response = self.model.generate_content(prompt)
-            return response.text.strip().upper() == "YES"
+            is_legal = response.text.strip().upper() == "YES"
+            
+            if not is_legal:
+                # This is the critical change. Instead of just returning False,
+                # we raise an error that will be caught by the calling function.
+                print("[WARN] No legal document markers found in extracted text. Raising validation error.")
+                raise ValueError("The uploaded document does not appear to be a legal document. Please upload a valid contract, law, or other legal text.")
+            
+            return is_legal
+    
             
         except Exception as e:
+            # Add the centralized exception handler here
+            self._handle_llm_exceptions(e)
+
+            # If the error is already a ValueError, re-raise it. Otherwise, wrap it.
+            if isinstance(e, ValueError):
+                raise e
             print(f"Error in validate_legal_document: {e}")
             return False
     
@@ -372,6 +407,9 @@ class LLMService:
             return []
             
         except Exception as e:
+            # Add the centralized exception handler here
+            self._handle_llm_exceptions(e)
+
             print(f"Error finding related laws: {e}")
             return []
 
@@ -535,6 +573,9 @@ class LLMService:
         except ValueError as ve:
             raise ve
         except Exception as e:
+            # Add the centralized exception handler here
+            self._handle_llm_exceptions(e)
+
             print(f"Error in summarize_text: {e}")
             error_dict = {
                 "summary_highlights": "Error analyzing document",
@@ -667,17 +708,12 @@ class LLMService:
                 yield error_message
 
         except Exception as e:
+            # Add the centralized exception handler here
+            self._handle_llm_exceptions(e)
+
             print(f"[ERROR] Error in generate_document_response: {str(e)}")
             print(f"[ERROR] Error type: {type(e).__name__}")
             
-            if "finish_reason=1" in str(e) or "safety" in str(e).lower():
-                yield (
-                    "I apologize, but I cannot process this document content. "
-                    "Please ensure the document and query are focused on legal topics and try again."
-                )
-            else:
-                yield "Error: Something happened. Please try again later."
-
         finally:
             print("[LLM] Document response generation completed")
 
@@ -815,6 +851,9 @@ class LLMService:
                 yield "I apologize, but I cannot process this query at the moment. Please try rephrasing your question."
 
         except Exception as e:
+            # Add the centralized exception handler here
+            self._handle_llm_exceptions(e)
+
             print(f"[ERROR] Error in generate_chat_response: {str(e)}")
             
             if "finish_reason=1" in str(e) or "safety" in str(e).lower():
@@ -858,6 +897,9 @@ class LLMService:
             else:
                 raise ValueError("Invalid mode. Must be 'guide', 'complete', or 'customize'")
         except Exception as e:
+            # Add the centralized exception handler here
+            self._handle_llm_exceptions(e)
+
             print(f"Template analysis error: {str(e)}")
             raise
 
@@ -1053,6 +1095,7 @@ class LLMService:
         6. Only modify elements specifically mentioned in the request
         7. Do not add explanations or comments outside [LEGAL_NOTE]
         8. Return ONLY the modified template content
+        9. If the given field values are not given, leave the field in the template as empty blank with lines
 
         VERIFICATION CHECKLIST:
         - Have ALL requested changes been implemented?
@@ -1177,5 +1220,8 @@ class LLMService:
                 raise ValueError("Model returned empty response")
                 
         except Exception as e:
+            # Add the centralized exception handler here
+            self._handle_llm_exceptions(e)
+
             print(f"[ERROR] Template cleaning error: {str(e)}")
             raise ValueError(f"Failed to clean template: {str(e)}")
