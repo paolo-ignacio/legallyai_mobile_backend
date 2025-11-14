@@ -223,6 +223,70 @@ class LLMService:
             print(f"[ERROR] Sanitization error: {str(e)}")
             print(f"[ERROR] Error type: {type(e).__name__}")
             return query
+    def create_contextual_query(self, query: str, conversation_history: List[dict]) -> str:
+        """Create a self-contained search query based on conversation history."""
+        if not conversation_history:
+            return query
+
+        try:
+            print(f"[LLM] Creating contextual query for: {query}")
+            
+            # Format the last few turns of the conversation
+            history_context = "\n".join([
+                f"{msg['role'].title()}: {msg['content']}"
+                for msg in conversation_history[-4:] # Use last 4 messages for context
+            ])
+
+            prompt = f"""
+            Based on the following conversation history, convert the "Current query" into a self-contained, detailed search query that can be understood without the history.
+
+            **Rules:**
+            1. The new query MUST be a single, concise question or phrase.
+            2. It MUST incorporate necessary context from the "Previous conversation".
+            3. It MUST be under 400 characters.
+            4. If the current query is already self-contained, return it as is.
+
+            **Example 1:**
+            Previous conversation:
+            User: Tell me about the penalties in RA 11058.
+            Assistant: RA 11058, or the OSH Law, outlines several penalties...
+            Current query: what about for employers?
+            **Generated Search Query:** Penalties for employers under RA 11058
+
+            **Example 2:**
+            Previous conversation:
+            User: What is a contract of lease?
+            Current query: What is a deed of sale?
+            **Generated Search Query:** What is a deed of sale?
+
+            **Conversation to Analyze:**
+            Previous conversation:
+            {history_context}
+
+            Current query: {query}
+
+            **Generated Search Query:**
+            """
+
+            response = self.model.generate_content(
+                prompt,
+                generation_config=genai.types.GenerationConfig(
+                    temperature=0.0,
+                    max_output_tokens=100
+                )
+            )
+
+            if hasattr(response, 'text') and response.text:
+                contextual_query = response.text.strip()
+                print(f"[LLM] Contextual query generated: {contextual_query}")
+                return contextual_query
+            
+            return query # Fallback to original query
+
+        except Exception as e:
+            self._handle_llm_exceptions(e)
+            print(f"[ERROR] Failed to create contextual query: {e}. Falling back to original query.")
+            return query
     def _format_sources(self, sources: List[dict]) -> str:
         """Format a list of sources (from RAG or web) into a readable string."""
         if not sources:
@@ -577,21 +641,7 @@ class LLMService:
             self._handle_llm_exceptions(e)
 
             print(f"Error in summarize_text: {e}")
-            error_dict = {
-                "summary_highlights": "Error analyzing document",
-                "key_clauses": [],
-                "actionable_insights": [],
-                "potential_risks": [],
-                "recommendations": [],
-                "error_details": {
-                    "error_type": "processing_error",
-                    "error_message": str(e)
-                },
-                "metadata": {
-                    "language": language,
-                    "analyzer_version": "1.0"
-                }
-            }
+            raise RuntimeError(f"Failed to summarize document due to an internal error: {e}")
             return json.dumps(error_dict, ensure_ascii=False, indent=2)
     def generate_document_response(self, query: str, extracted_text: str, language: str, conversation_history: List[dict]):
         try:

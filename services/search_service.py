@@ -34,7 +34,7 @@ class SearchService:
             # Mark web results as from web source
             for result in web_results:
                 result["source_type"] = "web"
-                result["relevance_score"] = 0.7  # Lower confidence than RAG
+                result["relevance_score"] = 0.8  # Lower confidence than RAG
             
             # Combine and sort results
             all_results = rag_results + web_results
@@ -133,7 +133,7 @@ class SearchService:
         has_low_similarity = False
         if rag_results:
             top_score = max([r.get('relevance_score', 0) for r in rag_results])
-            has_low_similarity = top_score < 0.7  # Changed from 0.8 to 0.7
+            has_low_similarity = top_score < 0.8  # Changed from 0.8 to 0.7
             if has_low_similarity:
                 print(f"[SEARCH] Template: Top relevance score {top_score} below threshold (0.7)")
         
@@ -157,7 +157,7 @@ class SearchService:
                     "title": result.get("title", "Web Template"),
                     "id": result.get("url", ""),
                     "content": result.get("content", ""),
-                    "relevance_score": 0.7,  # Lower score than RAG results
+                    "relevance_score": 0.8,  # Lower score than RAG results
                     "description": result.get("snippet", "Template from web search"),
                     "source_type": "web"
                 })
@@ -187,7 +187,7 @@ class SearchService:
         has_low_similarity = False
         if rag_results:
             top_score = max([r.get('relevance_score', 0) for r in rag_results])
-            has_low_similarity = top_score < 0.7  # Use 0.7 as threshold
+            has_low_similarity = top_score < 0.8  # Use 0.7 as threshold
             if has_low_similarity:
                 print(f"[SEARCH] Top relevance score {top_score} below threshold (0.7)")
         
@@ -209,7 +209,7 @@ class SearchService:
             # Mark web results
             for result in web_results:
                 result["source_type"] = "web"
-                result["relevance_score"] = 0.7  # Lower confidence than RAG
+                result["relevance_score"] = 0.8  # Lower confidence than RAG
                 
             # Combine results
             all_results = rag_results + web_results

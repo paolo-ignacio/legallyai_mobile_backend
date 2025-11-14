@@ -185,6 +185,8 @@ async def websocket_chat_endpoint(websocket: WebSocket):
                 
                 # Fetch conversation history from Firebase
                 conversation_history = await get_conversation_history(user_id, chat_id)
+                print('context')
+                contextual_query = llm_service.create_contextual_query(sanitized_query, conversation_history)
                 
                 # Get the next message number for both user and assistant
                 chat_ref = db.collection("users").document(user_id).collection("chats").document(chat_id)
@@ -204,8 +206,8 @@ async def websocket_chat_endpoint(websocket: WebSocket):
                 try:
                     # search_results = search_service.vector_search(sanitized_query)
                     # sorted_results = sort_source_service.sort_sources(sanitized_query, search_results)
-                    search_results = search_service.enhanced_search(sanitized_query)
-                    sorted_results = sort_source_service.sort_sources(sanitized_query, search_results)
+                    search_results = search_service.enhanced_search(contextual_query)
+                    sorted_results = sort_source_service.sort_sources(contextual_query, search_results)
                 except Exception as e:
                     print(f"Search error: {e}")
                     await websocket.send_json({
@@ -524,7 +526,7 @@ async def websocket_document_chat_endpoint(websocket: WebSocket):
                 
                 # Fetch document chat conversation history from Firebase
                 conversation_history = await get_docu_conversation_history(user_id, chat_id)
-                
+
                 # Get the next message number for both user and assistant
                 chat_ref = db.collection("users").document(user_id).collection("document_chats").document(chat_id)
                 chat_doc = chat_ref.get()  # Get the document snapshot
@@ -638,6 +640,8 @@ async def template_chat_endpoint(websocket: WebSocket):
 
                 # Get conversation history
                 conversation_history = await get_conversation_history(user_id, chat_id)
+
+                contextual_query = llm_service.create_contextual_query(sanitized_query, conversation_history)
                 
                 # Get next message index
                 chat_ref = db.collection("users").document(user_id).collection("template_chats").document(chat_id)
@@ -653,9 +657,9 @@ async def template_chat_endpoint(websocket: WebSocket):
 
                 # Search vector database with sanitized query
                 try:
-                    search_results = search_service.enhanced_search_template(sanitized_query)
+                    search_results = search_service.enhanced_search_template(contextual_query)
                     # search_results = search_service.vector_search_template(sanitized_query)
-                    sorted_results = sort_source_service.sort_sources(sanitized_query, search_results)
+                    sorted_results = sort_source_service.sort_sources(contextual_query, search_results)
                 except Exception as e:
                     print(f"Search error: {e}")
                     await websocket.send_json({
