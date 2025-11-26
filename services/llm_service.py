@@ -1148,90 +1148,6 @@ class LLMService:
             print(f"Template analysis error: {str(e)}")
             raise
 
-    # def _create_guide_prompt(self, template_content: str) -> str:
-    #     return f"""
-    #     You are a legal document expert. Analyze this template and identify ALL fields that need to be filled:
-        
-    #     Template Content:
-    #     {template_content}
-        
-    #     INSTRUCTIONS:
-    #     1. Identify EVERY field in the template that requires user input, even if the field already has a value
-    #     2. Include fields even if they already have placeholder/default values, but leave fields that are for signatures
-            
-    #     3. Group related fields into a single field if they are logically connected
-    #     - For example, if a date is split into day, month, and year fields, combine them into one field like "Affidavit Swearing Date (Day/ Month/ Year)"
-    #     - Similarly, group fields like "Location of Affidavit Execution" into one field if they are logically connected
-    #     4. For fields that may require multiple entries (e.g., deliverables), specify that clearly
-    #     - Use a format like "Deliverables (List all items or services to be delivered. Each item should be described clearly and concisely)"
-    #     5. For fields with predefined choices (e.g., Marital Status), list all available options
-    #    - Use a format like "Marital Status (Choose one: Married/ Single/ Divorced/ Widowed)"
-    #     6. Also add the last value of the missing fields
-    #     6. For each field, provide a clear explanation of:
-    #     - What information is expected
-    #     - Why this information is needed
-    #     - Use commas to separate the fields (Field1(explanation)[old value], Field2(explanation, etc.))
-    #     - Avoid using any commas in the explanation of the fields
-        
-
-    #     For example:
-    #     - For a date field: "Effective Date (date when the contract is effective)"
-    #     - For a name field: "Party Name (Name of someone in the clause)"
-    #     - For a list field: "Deliverables (List all items or services to be delivered. Each item should be described clearly and concisely)"
-
-    #     Format your response like this:
-    #     "The required fields are: Field1 (short and concise explanation of what this field is for), Field2 (short and concise explanation of what this field is for), etc."
-        
-    #     Make the response clear and comprehensive.
-    #     Do not use JSON format.
-    #     List all fields in a single paragraph with clear explanations in parentheses.
-    #     """
-
-    # def _create_guide_prompt(self, template_content: str) -> str:
-    #     return f"""
-    #     You are a legal document expert. Analyze this template and identify ALL fields that need to be filled:
-        
-    #     Template Content:
-    #     {template_content}
-        
-    #     INSTRUCTIONS:
-    #     1. Identify EVERY field in the template that requires user input
-    #     2. Include fields even if they already have values, showing current values in square brackets
-    #     3. Skip signature fields unless they contain pre-filled names
-            
-    #     4. Group related fields into a single field if they are logically connected
-    #     - For example: "Affidavit Date (When this document will be sworn)[Current: 15 January 2024]"
-    #     - Or: "Contract Location (City and country of execution)[Current: Manila, Philippines]"
-        
-    #     5. For fields with multiple entries:
-    #     - Format as: "Field Name (explanation)[Current Values: value1, value2, ...]"
-    #     - Example: "Witnesses (Names of document witnesses)[Current: Juan Dela Cruz, Maria Santos]"
-        
-    #     6. For fields with choices:
-    #     - Format as: "Field (Choose from: option1/option2/etc.)[Current: selected_option]"
-    #     - Example: "Marital Status (Choose: Single/Married/Divorced/Widowed)[Current: Married]"
-        
-    #     7. For empty fields:
-    #     - Format as: "Field Name (explanation)[Empty]"
-    #     - Example: "Rental Amount (Monthly payment in PHP)[Empty]"
-
-    #     FORMATTING RULES:
-    #     - Each field should follow this format: "Field Name (explanation)[Current: value or Empty]"
-    #     - Avoid using commas within the explanation part
-    #     - Use semicolons to separate different fields
-    #     - Group related fields together
-        
-    #     EXAMPLES:
-    #     - "Party Name (Full legal name of the first party)[Current: John Smith]"
-    #     - "Contract Date (Effective date of agreement)[Current: 01/15/2024]"
-    #     - "Payment Terms (Payment schedule and method)[Empty]"
-    #     - "Witnesses (Names of all witnesses present)[Current: Juan Dela Cruz; Maria Santos]"
-
-    #     Format your response as a single paragraph, with fields separated by semicolons.
-    #     Do not use JSON format or bullet points.
-    #     Include ALL fields that need input, whether they are currently filled or empty.
-    #     """
-
     def _create_guide_prompt(self, template_content: str) -> str:
         return f"""
         You are a legal document expert. Analyze this template and identify ALL fields that need to be filled:
@@ -1341,6 +1257,13 @@ class LLMService:
         7. Do not add explanations or comments outside [LEGAL_NOTE]
         8. Return ONLY the modified template content
         9. If the given field values are not given, leave the field in the template as empty blank with lines
+           - If a field value is empty, missing, or marked as "_______" in the request:
+           - YOU MUST PRESERVE the original placeholder text exactly as it appears in the template.
+           - DO NOT replace it with a blank line or remove the bracketed text.
+           - Example: If the template has "_________________[Landlord's Name]" and the value is "[EMPTY]", KEEP "_________________[Landlord's Name]".
+           - DO NOT use "N/A", "None", or "Empty".
+
+ 
 
         VERIFICATION CHECKLIST:
         - Have ALL requested changes been implemented?
