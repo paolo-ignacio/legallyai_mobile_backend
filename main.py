@@ -674,7 +674,7 @@ async def template_chat_endpoint(websocket: WebSocket):
 
                 try:
                     response_chunks = list(llm_service.generate_chat_response(
-                        sanitized_query, 
+                        contextual_query, 
                         conversation_history,
                         sorted_results,
                     ))

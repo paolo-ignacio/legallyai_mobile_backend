@@ -17,7 +17,8 @@ class LLMService:
             
             # Initialize model with default configuration
             self.model = genai.GenerativeModel(
-                "gemma-3-27b-it",
+                # "gemma-3-27b-it",
+                "gemini-2.0-flash-lite",
                 generation_config=genai.types.GenerationConfig(
                     temperature=0.7,
                     top_p=0.8,
@@ -61,46 +62,89 @@ class LLMService:
                 for result in search_results
             ])
 
+            # conversation_context = "\n".join([
+            #     f"{msg['role'].title()}: {msg['content']}"
+            #     for msg in conversation_history[:-1]
+            # ])
+
+            # full_prompt = f"""
+            # Previous conversation:
+            # {conversation_context}
+            # Context from knowledge base: 
+            # {context_text if search_results else ""}
+
+            # Current query: {query}
+
+            # Instructions for Response:
+            # You are a legal assistant providing information about laws, legal concepts, and giving advices like a lawyer would.
+            # Focus on giving factual, objective information from the provided context.
+            
+            # 1. If asked about specific laws:
+            # - Use only information from the provided legal document context
+            # - If the law isn't in the context, say "I don't have information about that specific law in my database"
+            
+            # 2. If asked about legal concepts:
+            # - For example, what is a law? Explain.
+            # - Provide clear, factual explanations
+            # - Use simple language
+            # - Stay neutral and objective
+            # 3. If asked for advices for a scenario, provide an advices that applies Philippines laws based on the question given.
+            # - Give precaution that they still need to consult lawyer.
+            # - Always reference the chat history if the current result of context is not related to the questions asked. 
+            #     If no chat history, always reference the context given.
+            # 4. If the query isn't law-related or law advices or law screnario:
+            # - Respond with "Sorry, I can only assist with law-related queries such as explaining legal terms, legal advices, or the provisions of certain laws in the Philippines."
+            
+            # FORMATTING RULES:
+            # - Do not use asterisks (*) for emphasis or bullets
+            # - Use plain text without markdown formatting
+            # - Use regular dashes (-) for bullet points
+            # - Use numbers (1., 2., etc.) for numbered lists
+            # - Use plain quotes for quotations
+            # - Do not use any special formatting characters
+            # Response:
+            # """
+
+            # print("[LLM] Generating response...")
             conversation_context = "\n".join([
                 f"{msg['role'].title()}: {msg['content']}"
-                for msg in conversation_history[:-1]
+                for msg in conversation_history
             ])
 
             full_prompt = f"""
             Previous conversation:
             {conversation_context}
+            
             Context from knowledge base: 
-            {context_text if search_results else ""}
+            {self._format_sources(search_results) if search_results else "No context available."}
 
-            Current query: {query}
+            User's effective query (with context): {query}
 
             Instructions for Response:
-            You are a legal assistant providing information about laws, legal concepts, and giving advices like a lawyer would.
-            Focus on giving factual, objective information from the provided context.
+            You are a legal assistant providing information about Philippine laws.
+            Your primary goal is to answer the "User's effective query" using the "Context from knowledge base" and "Previous conversation".
             
-            1. If asked about specific laws:
-            - Use only information from the provided legal document context
-            - If the law isn't in the context, say "I don't have information about that specific law in my database"
+            1. If the "User's effective query" is about a specific law:
+            - Use information from the provided context.
+            - If the law isn't in the context, state that you don't have information on it.
             
-            2. If asked about legal concepts:
-            - For example, what is a law? Explain.
-            - Provide clear, factual explanations
-            - Use simple language
-            - Stay neutral and objective
-            3. If asked for advices for a scenario, provide an advices that applies Philippines laws based on the question given.
-            - Give precaution that they still need to consult lawyer.
-            - Always reference the chat history if the current result of context is not related to the questions asked. 
-                If no chat history, always reference the context given.
-            4. If the query isn't law-related or law advices or law screnario:
-            - Respond with "Sorry, I can only assist with law-related queries such as explaining legal terms, legal advices, or the provisions of certain laws in the Philippines."
+            2. If the "User's effective query" is about a legal concept:
+            - Provide a clear, factual explanation using the context.
+            - Make sure that you properly explains the answer to the question.
+            
+            3. If the "User's effective query" is a scenario asking for advice:
+            - Provide advice based on Philippine laws from the context.
+            - Always include a disclaimer to consult a real lawyer.
+
+            4. **Off-Topic Check (IMPORTANT):**
+            - **ONLY IF the "User's effective query" is clearly not about law (e.g., 'what is the weather?', 'tell me a joke'), then and only then respond with:** "Sorry, I can only assist with law-related queries such as explaining legal terms, legal advices, or the provisions of certain laws in the Philippines."
+            - **DO NOT use this rule for follow-up questions that seem vague on their own.** Trust that the "User's effective query" has been given the correct context.
             
             FORMATTING RULES:
-            - Do not use asterisks (*) for emphasis or bullets
-            - Use plain text without markdown formatting
-            - Use regular dashes (-) for bullet points
-            - Use numbers (1., 2., etc.) for numbered lists
-            - Use plain quotes for quotations
-            - Do not use any special formatting characters
+            - Use plain text without markdown.
+            - Use dashes (-) for bullet points.
+            - Use numbers (1., 2., etc.) for lists.
+            
             Response:
             """
 
@@ -169,6 +213,60 @@ class LLMService:
             print(f"[ERROR] Error type: {type(e).__name__}")
         finally:
             print("[LLM] Response generation completed")
+    # def sanitize_query(self, query: str) -> str:
+    #     """Sanitize and correct the query before vector search."""
+    #     try:
+    #         print(f"[LLM] Sanitizing query: {query}")
+            
+    #         prompt = f"""
+    #         You are a legal assistant. Your task is to correct spellng mistakes and standardize this query.
+            
+            
+    #         Rules:
+    #         1. Fix spelling mistakes
+    #         2. Keep numbers unchanged
+    #         3. Return only the corrected query
+    #         4. Just correct the typogrpahical errors
+    #         Query: {query}
+            
+    #         Corrected query (ONLY fix typos, preserve abbreviations):
+    #         """
+            
+    #         print("[LLM] Sending sanitization request...")
+    #         try:
+    #             response = self.model.generate_content(
+    #                 prompt,
+    #                 generation_config=genai.types.GenerationConfig(
+    #                     temperature=0.0,
+    #                     top_p=1.0,
+    #                     top_k=1,
+    #                     max_output_tokens=100
+    #                 )
+    #             )
+                
+    #             if hasattr(response, 'text') and response.text:
+    #                 sanitized = response.text.strip()
+    #                 print(f"[LLM] Sanitized result: {sanitized}")
+    #                 return sanitized
+    #             else:
+    #                 print("[LLM] No valid response received, using original query")
+    #                 return query
+                    
+    #         except Exception as generation_error:
+    #             print(f"[ERROR] Generation error: {str(generation_error)}")
+    #             return query
+    #         except Exception as e:
+    #             # Add the centralized exception handler here
+    #             self._handle_llm_exceptions(e)
+
+    #             print(f"[ERROR] Sanitization error: {str(e)}")
+    #             print(f"[ERROR] Error type: {type(e).__name__}")
+    #             return query
+                
+    #     except Exception as e:
+    #         print(f"[ERROR] Sanitization error: {str(e)}")
+    #         print(f"[ERROR] Error type: {type(e).__name__}")
+    #         return query
     def sanitize_query(self, query: str) -> str:
         """Sanitize and correct the query before vector search."""
         try:
@@ -200,29 +298,35 @@ class LLMService:
                     )
                 )
                 
+                # Check for valid response with proper finish reason
+                if hasattr(response, 'candidates') and response.candidates:
+                    candidate = response.candidates[0]
+                    finish_reason = getattr(candidate, 'finish_reason', None)
+                    
+                    if finish_reason == 2: # SAFETY
+                        print(f"[LLM_WARN] Sanitization blocked by safety filter. Falling back to original query.")
+                        return query
+                    elif finish_reason not in [1, 3]:  # Not STOP or MAX_TOKENS
+                        print(f"[LLM_WARN] Sanitization had unexpected finish_reason: {finish_reason}. Falling back.")
+                        return query
+
                 if hasattr(response, 'text') and response.text:
                     sanitized = response.text.strip()
                     print(f"[LLM] Sanitized result: {sanitized}")
                     return sanitized
                 else:
-                    print("[LLM] No valid response received, using original query")
+                    print("[LLM_WARN] No valid text in sanitization response, using original query")
                     return query
                     
             except Exception as generation_error:
-                print(f"[ERROR] Generation error: {str(generation_error)}")
-                return query
-            except Exception as e:
-                # Add the centralized exception handler here
-                self._handle_llm_exceptions(e)
-
-                print(f"[ERROR] Sanitization error: {str(e)}")
-                print(f"[ERROR] Error type: {type(e).__name__}")
+                print(f"[ERROR] Generation error during sanitization: {str(generation_error)}")
                 return query
                 
         except Exception as e:
-            print(f"[ERROR] Sanitization error: {str(e)}")
-            print(f"[ERROR] Error type: {type(e).__name__}")
-            return query
+            # Add the centralized exception handler here
+            self._handle_llm_exceptions(e)
+            print(f"[ERROR] Top-level sanitization error: {str(e)}")
+            return query    
     def create_contextual_query(self, query: str, conversation_history: List[dict]) -> str:
         """Create a self-contained search query based on conversation history."""
         if not conversation_history:
@@ -276,17 +380,108 @@ class LLMService:
                 )
             )
 
+            # Check if response was blocked by safety filters
+            if hasattr(response, 'prompt_feedback') and response.prompt_feedback:
+                block_reason = getattr(response.prompt_feedback, 'block_reason', None)
+                if block_reason:
+                    print(f"[LLM] Contextual query blocked by safety filter: {block_reason}")
+                    print(f"[LLM] Falling back to original query")
+                    return query
+
+            # Check for valid response with proper finish reason
+            if hasattr(response, 'candidates') and response.candidates:
+                candidate = response.candidates[0]
+                finish_reason = getattr(candidate, 'finish_reason', None)
+                
+                # finish_reason: 1 = STOP (normal completion)
+                # finish_reason: 2 = SAFETY (blocked)
+                # finish_reason: 3 = MAX_TOKENS
+                if finish_reason == 2:
+                    print(f"[LLM] Response blocked by safety filter (finish_reason: 2)")
+                    print(f"[LLM] Falling back to original query")
+                    return query
+                elif finish_reason not in [1, 3]:  # Not STOP or MAX_TOKENS
+                    print(f"[LLM] Unexpected finish_reason: {finish_reason}")
+                    print(f"[LLM] Falling back to original query")
+                    return query
+
+            # Extract text if available
             if hasattr(response, 'text') and response.text:
                 contextual_query = response.text.strip()
                 print(f"[LLM] Contextual query generated: {contextual_query}")
                 return contextual_query
             
-            return query # Fallback to original query
+            print(f"[LLM] No valid text in response, falling back to original query")
+            return query
 
         except Exception as e:
             self._handle_llm_exceptions(e)
             print(f"[ERROR] Failed to create contextual query: {e}. Falling back to original query.")
             return query
+    # def create_contextual_query(self, query: str, conversation_history: List[dict]) -> str:
+    #     """Create a self-contained search query based on conversation history."""
+    #     if not conversation_history:
+    #         return query
+
+    #     try:
+    #         print(f"[LLM] Creating contextual query for: {query}")
+            
+    #         # Format the last few turns of the conversation
+    #         history_context = "\n".join([
+    #             f"{msg['role'].title()}: {msg['content']}"
+    #             for msg in conversation_history[-4:] # Use last 4 messages for context
+    #         ])
+
+    #         prompt = f"""
+    #         Based on the following conversation history, convert the "Current query" into a self-contained, detailed search query that can be understood without the history.
+
+    #         **Rules:**
+    #         1. The new query MUST be a single, concise question or phrase.
+    #         2. It MUST incorporate necessary context from the "Previous conversation".
+    #         3. It MUST be under 400 characters.
+    #         4. If the current query is already self-contained, return it as is.
+
+    #         **Example 1:**
+    #         Previous conversation:
+    #         User: Tell me about the penalties in RA 11058.
+    #         Assistant: RA 11058, or the OSH Law, outlines several penalties...
+    #         Current query: what about for employers?
+    #         **Generated Search Query:** Penalties for employers under RA 11058
+
+    #         **Example 2:**
+    #         Previous conversation:
+    #         User: What is a contract of lease?
+    #         Current query: What is a deed of sale?
+    #         **Generated Search Query:** What is a deed of sale?
+
+    #         **Conversation to Analyze:**
+    #         Previous conversation:
+    #         {history_context}
+
+    #         Current query: {query}
+
+    #         **Generated Search Query:**
+    #         """
+
+    #         response = self.model.generate_content(
+    #             prompt,
+    #             generation_config=genai.types.GenerationConfig(
+    #                 temperature=0.0,
+    #                 max_output_tokens=100
+    #             )
+    #         )
+
+    #         if hasattr(response, 'text') and response.text:
+    #             contextual_query = response.text.strip()
+    #             print(f"[LLM] Contextual query generated: {contextual_query}")
+    #             return contextual_query
+            
+    #         return query # Fallback to original query
+
+    #     except Exception as e:
+    #         self._handle_llm_exceptions(e)
+    #         print(f"[ERROR] Failed to create contextual query: {e}. Falling back to original query.")
+    #         return query
     def _format_sources(self, sources: List[dict]) -> str:
         """Format a list of sources (from RAG or web) into a readable string."""
         if not sources:
