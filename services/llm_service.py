@@ -1,32 +1,49 @@
 import json
 from typing import List, Dict, Generator
-import google.generativeai as genai
+# import google.generativeai as genai
 from config import Settings
 from .conversation_manager import ConversationManager
-
+import vertexai
+from vertexai.generative_models import GenerativeModel, GenerationConfig, FinishReason, SafetySetting
 settings = Settings()
-
+import os
 class LLMService:
     def __init__(self):
         try:
             print("[LLM] Initializing LLM Service...")
-            if not settings.GEMINI_API_KEY:
-                raise ValueError("GEMINI_API_KEY is not set")
+            # if not settings.GEMINI_API_KEY:
+            #     raise ValueError("GEMINI_API_KEY is not set")
                 
-            genai.configure(api_key=settings.GEMINI_API_KEY)
+            # genai.configure(api_key=settings.GEMINI_API_KEY)
             
-            # Initialize model with default configuration
-            self.model = genai.GenerativeModel(
-                # "gemma-3-27b-it",
-                "gemini-2.0-flash-lite",
-                generation_config=genai.types.GenerationConfig(
+            # # Initialize model with default configuration
+            # self.model = genai.GenerativeModel(
+            #     # "gemma-3-27b-it",
+            #     "gemini-2.0-flash-lite",
+            #     generation_config=genai.types.GenerationConfig(
+            #         temperature=0.7,
+            #         top_p=0.8,
+            #         top_k=40,
+            #         max_output_tokens=2048,
+            #     )
+            # )
+            os.environ["GOOGLE_APPLICATION_CREDENTIALS"] = "legallyai-8f1cc-firebase-adminsdk-fbsvc-0dab35fb52.json"
+            
+            # 2. Initialize Vertex AI
+            # Project ID is usually in your JSON file (legallyai-8f1cc)
+            vertexai.init(project="legallyai-8f1cc", location="us-central1")
+            
+            # 3. Initialize Model
+            # Use Vertex AI model names (e.g., "gemini-1.5-flash-001")
+            self.model = GenerativeModel(
+                "gemini-2.0-flash-001",
+                generation_config=GenerationConfig(
                     temperature=0.7,
                     top_p=0.8,
                     top_k=40,
                     max_output_tokens=2048,
                 )
             )
-            
             self.conversation_manager = ConversationManager()
             print("[LLM] LLM Service initialized successfully")
             
@@ -154,7 +171,7 @@ class LLMService:
             try:
                 response = self.model.generate_content(
                     full_prompt,
-                    generation_config=genai.types.GenerationConfig(
+                    generation_config=GenerationConfig(  # Changed from genai.types.GenerationConfig
                         temperature=0.7,
                         top_p=0.8,
                         top_k=40,
@@ -165,6 +182,19 @@ class LLMService:
                 if hasattr(response, 'text') and response.text:
                     yield response.text
                     return
+                # response = self.model.generate_content(
+                #     full_prompt,
+                #     generation_config=genai.types.GenerationConfig(
+                #         temperature=0.7,
+                #         top_p=0.8,
+                #         top_k=40,
+                #         max_output_tokens=2048,
+                #     )
+                # )
+                
+                # if hasattr(response, 'text') and response.text:
+                #     yield response.text
+                #     return
                 
             except Exception as non_stream_error:
                 print(f"[ERROR] Non-streaming attempt failed: {str(non_stream_error)}")
@@ -172,9 +202,19 @@ class LLMService:
             
             # Try with streaming if non-streaming failed
             print("[LLM] Attempting with streaming...")
+            # response = self.model.generate_content(
+            #     full_prompt,
+            #     generation_config=genai.types.GenerationConfig(
+            #         temperature=0.7,
+            #         top_p=0.8,
+            #         top_k=40,
+            #         max_output_tokens=2048,
+            #     ),
+            #     stream=True
+            # )
             response = self.model.generate_content(
                 full_prompt,
-                generation_config=genai.types.GenerationConfig(
+                generation_config=GenerationConfig(  # Changed from genai.types.GenerationConfig
                     temperature=0.7,
                     top_p=0.8,
                     top_k=40,
@@ -288,13 +328,22 @@ class LLMService:
             
             print("[LLM] Sending sanitization request...")
             try:
+                # response = self.model.generate_content(
+                #     prompt,
+                #     generation_config=genai.types.GenerationConfig(
+                #         temperature=0.0,
+                #         top_p=1.0,
+                #         top_k=1,
+                #         max_output_tokens=100
+                #     )
+                # )
                 response = self.model.generate_content(
                     prompt,
-                    generation_config=genai.types.GenerationConfig(
+                    generation_config=GenerationConfig(  # Changed from genai.types.GenerationConfig
                         temperature=0.0,
                         top_p=1.0,
-                        top_k=1,
-                        max_output_tokens=100
+                        top_k=40,
+                        max_output_tokens=2048,
                     )
                 )
                 
@@ -372,13 +421,22 @@ class LLMService:
             **Generated Search Query:**
             """
 
+            # response = self.model.generate_content(
+            #     prompt,
+            #     generation_config=genai.types.GenerationConfig(
+            #         temperature=0.0,
+            #         max_output_tokens=100
+            #     )
+            # )
             response = self.model.generate_content(
-                prompt,
-                generation_config=genai.types.GenerationConfig(
-                    temperature=0.0,
-                    max_output_tokens=100
+                    prompt,
+                    generation_config=GenerationConfig(  # Changed from genai.types.GenerationConfig
+                        temperature=0.0,
+                        # top_p=0.8,
+                        # top_k=40,
+                        max_output_tokens=2048,
+                    )
                 )
-            )
 
             # Check if response was blocked by safety filters
             if hasattr(response, 'prompt_feedback') and response.prompt_feedback:
@@ -619,15 +677,24 @@ class LLMService:
             Return ONLY a comma-separated list of key legal concepts (e.g., "property ownership, inheritance, land rights").
             """
             
+            # concepts_response = self.model.generate_content(
+            #     legal_concepts_prompt,
+            #     generation_config=genai.types.GenerationConfig(
+            #         temperature=0.2,
+            #         top_p=0.95,
+            #         top_k=40,
+            #         max_output_tokens=100
+            #     )
+            # )
             concepts_response = self.model.generate_content(
-                legal_concepts_prompt,
-                generation_config=genai.types.GenerationConfig(
-                    temperature=0.2,
-                    top_p=0.95,
-                    top_k=40,
-                    max_output_tokens=100
+                    legal_concepts_prompt,
+                    generation_config=GenerationConfig(  # Changed from genai.types.GenerationConfig
+                        temperature=0.7,
+                        top_p=0.8,
+                        top_k=40,
+                        max_output_tokens=2048,
+                    )
                 )
-            )
             
             legal_concepts = concepts_response.text.strip() if hasattr(concepts_response, 'text') else ""
             
@@ -702,15 +769,24 @@ class LLMService:
             Respond with ONLY the document type as a single phrase.
             """
             
+            # document_type_response = self.model.generate_content(
+            #     classification_prompt,
+            #     generation_config=genai.types.GenerationConfig(
+            #         temperature=0.1,
+            #         top_p=0.95,
+            #         top_k=40,
+            #         max_output_tokens=50
+            #     )
+            # )
             document_type_response = self.model.generate_content(
-                classification_prompt,
-                generation_config=genai.types.GenerationConfig(
-                    temperature=0.1,
-                    top_p=0.95,
-                    top_k=40,
-                    max_output_tokens=50
+                    classification_prompt,
+                    generation_config=GenerationConfig(  # Changed from genai.types.GenerationConfig
+                        temperature=0.1,
+                        top_p=0.95,
+                        top_k=40,
+                        max_output_tokens=2048,
+                    )
                 )
-            )
             document_type = document_type_response.text.strip() if hasattr(document_type_response, 'text') else "Legal Document"
             
             # Get relevant Philippine laws if requested
@@ -895,9 +971,18 @@ class LLMService:
             print("[LLM] Attempting non-streaming response first...")
             try:
                 # First try without streaming
+                # response = self.model.generate_content(
+                #     full_prompt,
+                #     generation_config=genai.types.GenerationConfig(
+                #         temperature=0.7,
+                #         top_p=0.8,
+                #         top_k=40,
+                #         max_output_tokens=2048,
+                #     )
+                # )
                 response = self.model.generate_content(
                     full_prompt,
-                    generation_config=genai.types.GenerationConfig(
+                    generation_config=GenerationConfig(  # Changed from genai.types.GenerationConfig
                         temperature=0.7,
                         top_p=0.8,
                         top_k=40,
@@ -915,16 +1000,26 @@ class LLMService:
                 # Continue to streaming attempt
             
             print("[LLM] Attempting streaming response...")
+            # response = self.model.generate_content(
+            #     full_prompt,
+            #     generation_config=genai.types.GenerationConfig(
+            #         temperature=0.7,
+            #         top_p=0.8,
+            #         top_k=40,
+            #         max_output_tokens=2048,
+            #     ),
+            #     stream=True
+            # )
             response = self.model.generate_content(
-                full_prompt,
-                generation_config=genai.types.GenerationConfig(
-                    temperature=0.7,
-                    top_p=0.8,
-                    top_k=40,
-                    max_output_tokens=2048,
-                ),
-                stream=True
-            )
+                    full_prompt,
+                    generation_config=GenerationConfig(  # Changed from genai.types.GenerationConfig
+                        temperature=0.7,
+                        top_p=0.8,
+                        top_k=40,
+                        max_output_tokens=2048,
+                    ),
+                    stream=True
+                )
 
             full_response = ""
             chunk_count = 0
@@ -1052,9 +1147,18 @@ class LLMService:
             
             # Try non-streaming first
             try:
+                # response = self.model.generate_content(
+                #     prompt,
+                #     generation_config=genai.types.GenerationConfig(
+                #         temperature=0.7,
+                #         top_p=0.8,
+                #         top_k=40,
+                #         max_output_tokens=2048,
+                #     )
+                # )
                 response = self.model.generate_content(
                     prompt,
-                    generation_config=genai.types.GenerationConfig(
+                    generation_config=GenerationConfig(  # Changed from genai.types.GenerationConfig
                         temperature=0.7,
                         top_p=0.8,
                         top_k=40,
@@ -1070,16 +1174,26 @@ class LLMService:
                 print(f"[ERROR] Non-streaming attempt failed: {str(non_stream_error)}")
             
             # Try streaming if non-streaming failed
+            # response = self.model.generate_content(
+            #     prompt,
+            #     generation_config=genai.types.GenerationConfig(
+            #         temperature=0.7,
+            #         top_p=0.8,
+            #         top_k=40,
+            #         max_output_tokens=2048,
+            #     ),
+            #     stream=True
+            # )
             response = self.model.generate_content(
-                prompt,
-                generation_config=genai.types.GenerationConfig(
-                    temperature=0.7,
-                    top_p=0.8,
-                    top_k=40,
-                    max_output_tokens=2048,
-                ),
-                stream=True
-            )
+                    prompt,
+                    generation_config=GenerationConfig(  # Changed from genai.types.GenerationConfig
+                        temperature=0.7,
+                        top_p=0.8,
+                        top_k=40,
+                        max_output_tokens=2048,
+                    ),
+                    stream=True
+                )
 
             full_response = ""
             for chunk in response:
@@ -1349,15 +1463,24 @@ class LLMService:
             """
             
             # Process with the language model
+            # response = self.model.generate_content(
+            #     prompt,
+            #     generation_config=genai.types.GenerationConfig(
+            #         temperature=0.1,  # Low temperature for deterministic output
+            #         top_p=0.95,
+            #         top_k=40,
+            #         max_output_tokens=8192,  # Allow larger output for templates
+            #     )
+            # )
             response = self.model.generate_content(
-                prompt,
-                generation_config=genai.types.GenerationConfig(
-                    temperature=0.1,  # Low temperature for deterministic output
-                    top_p=0.95,
-                    top_k=40,
-                    max_output_tokens=8192,  # Allow larger output for templates
+                    prompt,
+                    generation_config=GenerationConfig(  # Changed from genai.types.GenerationConfig
+                        temperature=0.1,
+                        top_p=0.95,
+                        top_k=40,
+                        max_output_tokens=8192,
+                    )
                 )
-            )
             
             if hasattr(response, 'text') and response.text:
                 # Clean up response
