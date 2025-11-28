@@ -17,7 +17,8 @@ import os
 app = FastAPI()
 # Initialize Firebase Admin SDK
 if not firebase_admin._apps:
-    cred = credentials.Certificate("legallyai-8f1cc-firebase-adminsdk-fbsvc-0dab35fb52.json")
+    # cred = credentials.Certificate("legallyai-8f1cc-firebase-adminsdk-fbsvc-0dab35fb52.json")
+    cred = credentials.Certificate("/etc/secrets/legallyai-8f1cc-firebase-adminsdk-fbsvc-0dab35fb52.json")
     firebase_admin.initialize_app(cred, {
         'storageBucket': 'legallyai-8f1cc.firebasestorage.app'  
     })
