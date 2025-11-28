@@ -1,0 +1,9 @@
+# Google Cloud / Firebase credentials
+*.json
+
+# Python virtual environment
+venv/
+__pycache__/
+
+# IDE files
+.vscode/

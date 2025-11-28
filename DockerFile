@@ -1,0 +1,35 @@
+# Use an official Python runtime as a parent image
+FROM python:3.11-slim
+
+# Set the working directory in the container
+WORKDIR /app
+
+# Install system dependencies for Tesseract and other libraries
+# This is the key step for making Tesseract work on Render
+RUN apt-get update && apt-get install -y \
+    tesseract-ocr \
+    tesseract-ocr-eng \
+    tesseract-ocr-fil \
+    libgl1-mesa-glx \
+    libglib2.0-0 \
+    --no-install-recommends && \
+    rm -rf /var/lib/apt/lists/*
+
+# Copy the requirements file into the container
+COPY services/requirements.txt .
+
+# Install any needed packages specified in requirements.txt
+# We also add google-cloud-aiplatform which was missing for your Vertex AI code
+RUN pip install --no-cache-dir -r requirements.txt \
+    && pip install --no-cache-dir google-cloud-aiplatform
+
+# Copy the rest of your application code into the container
+COPY . .
+
+# Make port 8000 available to the world outside this container
+# Render will automatically use the port your app listens on, but this is good practice
+EXPOSE 8000
+
+# Define the command to run your app using uvicorn
+# This will be the start command for your service on Render
+CMD ["uvicorn", "main:app", "--host", "0.0.0.0", "--port", "8000"]
