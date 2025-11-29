@@ -1,7 +1,7 @@
 # Use Python 3.11.4
 FROM python:3.11.4-slim
 
-WORKDIR /app
+
 
 RUN apt-get update && apt-get install -y \
     tesseract-ocr \
