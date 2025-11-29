@@ -15,19 +15,19 @@ import os
 
 app = FastAPI()
 # Initialize Firebase Admin SDK
-# if not firebase_admin._apps:
-#     # prefer env var, fallback to Render secret path
-#     sa_path = os.environ.get("GOOGLE_APPLICATION_CREDENTIALS") or "/etc/secrets/legallyai-8f1cc-firebase-adminsdk-fbsvc-0dab35fb52.json"
-#     cred = credentials.Certificate(sa_path)
-#     firebase_admin.initialize_app(cred, {
-#         'storageBucket': 'legallyai-8f1cc.firebasestorage.app'
-#     })
 if not firebase_admin._apps:
-    cred = credentials.Certificate("legallyai-8f1cc-firebase-adminsdk-fbsvc-0dab35fb52.json")
-    # cred = credentials.Certificate("/etc/secrets/legallyai-8f1cc-firebase-adminsdk-fbsvc-0dab35fb52.json")
+    # prefer env var, fallback to Render secret path
+    sa_path = os.environ.get("GOOGLE_APPLICATION_CREDENTIALS") or "/etc/secrets/legallyai-8f1cc-firebase-adminsdk-fbsvc-0dab35fb52.json"
+    cred = credentials.Certificate(sa_path)
     firebase_admin.initialize_app(cred, {
-        'storageBucket': 'legallyai-8f1cc.firebasestorage.app'  
+        'storageBucket': 'legallyai-8f1cc.firebasestorage.app'
     })
+# if not firebase_admin._apps:
+#     cred = credentials.Certificate("legallyai-8f1cc-firebase-adminsdk-fbsvc-0dab35fb52.json")
+#     # cred = credentials.Certificate("/etc/secrets/legallyai-8f1cc-firebase-adminsdk-fbsvc-0dab35fb52.json")
+#     firebase_admin.initialize_app(cred, {
+#         'storageBucket': 'legallyai-8f1cc.firebasestorage.app'  
+#     })
 bucket = storage.bucket()
 
 db = firestore.client()
