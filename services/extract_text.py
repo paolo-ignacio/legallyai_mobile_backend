@@ -11,8 +11,11 @@ import docx
 import tempfile
 
 # Configure Tesseract path
-pytesseract.pytesseract.tesseract_cmd = r'C:\Users\Admin\AppData\Local\Programs\Tesseract-OCR\tesseract.exe'
-
+# pytesseract.pytesseract.tesseract_cmd = r'C:\Users\Admin\AppData\Local\Programs\Tesseract-OCR\tesseract.exe'
+tess_cmd = os.environ.get("TESSERACT_CMD")
+if tess_cmd:
+    tess_cmd = tess_cmd.strip("'\"")
+    pytesseract.pytesseract.tesseract_cmd = tess_cmd
 def _enhance_image_for_ocr(image: Image.Image) -> Image.Image:
     """Enhance image for better OCR results"""
     try:

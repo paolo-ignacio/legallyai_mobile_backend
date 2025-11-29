@@ -37,7 +37,9 @@ search_service = SearchService()
 sort_source_service = SortSourceService()
 llm_service = LLMService()
 
-
+@app.get("/health")
+async def health():
+    return {"status": "ok"}
 
 
 async def get_conversation_history(user_id: str, chat_id: str) -> list:

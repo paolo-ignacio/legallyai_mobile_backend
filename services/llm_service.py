@@ -3,6 +3,7 @@ from typing import List, Dict, Generator
 # import google.generativeai as genai
 from config import Settings
 from .conversation_manager import ConversationManager
+from google.cloud import aiplatform
 import vertexai
 from vertexai.generative_models import GenerativeModel, GenerationConfig, FinishReason, SafetySetting
 settings = Settings()
