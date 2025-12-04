@@ -860,3 +860,88 @@ async def websocket_template_cleaner_endpoint(websocket: WebSocket):
                 
     except WebSocketDisconnect:
         print("Template cleaner client disconnected")        
+
+
+@app.websocket("/ws/template_suggestion")
+async def websocket_template_suggestion_endpoint(websocket: WebSocket):
+    await websocket.accept()
+    
+    try:
+        while True:
+            try:
+                data = await websocket.receive_json()
+                
+                if not data.get('content'):
+                    await websocket.send_json({
+                        "status": "error",
+                        "message": "Missing content field",
+                        "done": True
+                    })
+                    continue
+
+                template_content = data.get('content')
+                
+                # Process with the new suggestion analyzer
+                try:
+                    response = await llm_service.analyze_template_for_suggestions(template_content)
+                    response_json = json.loads(response)
+                    
+                    # Check if it's a valid legal template
+                    if not response_json.get('is_legal_template', True):
+                        print(f"[Template Suggestion] Not a legal template: {response_json.get('reason')}")
+                        await websocket.send_json({
+                            "status": "error",
+                            "is_legal_template": False,
+                            "message": response_json.get('reason', 'The provided content is not a legal template.'),
+                            "done": True
+                        })
+                        continue
+                    
+                    print(f"[Template Suggestion] Analysis complete - Type: {response_json.get('template_type')}")
+                    
+                    # Print detailed results
+                    print("\n" + "="*80)
+                    print("[TEMPLATE SUGGESTION RESULT]")
+                    print("="*80)
+                    print(f"\nTEMPLATE TYPE: {response_json.get('template_type', 'Unknown')}")
+                    print(f"\nSUGGESTIONS:\n{response_json.get('suggestions', '')}\n")
+                    print("-"*80)
+                    print(f"\nNEW TEMPLATE (first 500 chars):\n{response_json.get('new_template', '')[:500]}...\n")
+                    print("="*80 + "\n")
+                    
+                    # Send successful response with suggestions
+                    await websocket.send_json({
+                        "status": "success",
+                        "is_legal_template": True,
+                        "template_type": response_json.get("template_type", "Legal Template"),
+                        "suggestions": response_json.get("suggestions", ""),
+                        "new_template": response_json.get("new_template", ""),
+                        "original_template": template_content,
+                        "done": True
+                    })
+                    
+                except ValueError as ve:
+                    print(f"[Template Suggestion] Validation error: {str(ve)}")
+                    await websocket.send_json({
+                        "status": "error",
+                        "message": str(ve),
+                        "done": True
+                    })
+                    
+                except Exception as e:
+                    print(f"[Template Suggestion] Processing error: {str(e)}")
+                    await websocket.send_json({
+                        "status": "error",
+                        "message": f"Failed to process template: {str(e)}",
+                        "done": True
+                    })
+                    
+            except json.JSONDecodeError:
+                await websocket.send_json({
+                    "status": "error",
+                    "message": "Invalid JSON format",
+                    "done": True
+                })
+                
+    except WebSocketDisconnect:
+        print("Template suggestion client disconnected")

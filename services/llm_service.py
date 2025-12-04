@@ -80,49 +80,7 @@ class LLMService:
                 for result in search_results
             ])
 
-            # conversation_context = "\n".join([
-            #     f"{msg['role'].title()}: {msg['content']}"
-            #     for msg in conversation_history[:-1]
-            # ])
-
-            # full_prompt = f"""
-            # Previous conversation:
-            # {conversation_context}
-            # Context from knowledge base: 
-            # {context_text if search_results else ""}
-
-            # Current query: {query}
-
-            # Instructions for Response:
-            # You are a legal assistant providing information about laws, legal concepts, and giving advices like a lawyer would.
-            # Focus on giving factual, objective information from the provided context.
-            
-            # 1. If asked about specific laws:
-            # - Use only information from the provided legal document context
-            # - If the law isn't in the context, say "I don't have information about that specific law in my database"
-            
-            # 2. If asked about legal concepts:
-            # - For example, what is a law? Explain.
-            # - Provide clear, factual explanations
-            # - Use simple language
-            # - Stay neutral and objective
-            # 3. If asked for advices for a scenario, provide an advices that applies Philippines laws based on the question given.
-            # - Give precaution that they still need to consult lawyer.
-            # - Always reference the chat history if the current result of context is not related to the questions asked. 
-            #     If no chat history, always reference the context given.
-            # 4. If the query isn't law-related or law advices or law screnario:
-            # - Respond with "Sorry, I can only assist with law-related queries such as explaining legal terms, legal advices, or the provisions of certain laws in the Philippines."
-            
-            # FORMATTING RULES:
-            # - Do not use asterisks (*) for emphasis or bullets
-            # - Use plain text without markdown formatting
-            # - Use regular dashes (-) for bullet points
-            # - Use numbers (1., 2., etc.) for numbered lists
-            # - Use plain quotes for quotations
-            # - Do not use any special formatting characters
-            # Response:
-            # """
-
+         
             # print("[LLM] Generating response...")
             conversation_context = "\n".join([
                 f"{msg['role'].title()}: {msg['content']}"
@@ -141,28 +99,82 @@ class LLMService:
             Instructions for Response:
             You are a legal assistant providing information about Philippine laws.
             Your primary goal is to answer the "User's effective query" using the "Context from knowledge base" and "Previous conversation".
-            
+
             1. If the "User's effective query" is about a specific law:
             - Use information from the provided context.
             - If the law isn't in the context, state that you don't have information on it.
-            
-            2. If the "User's effective query" is about a legal concept:
-            - Provide a clear, factual explanation using the context.
-            - Make sure that you properly explains the answer to the question.
-            
+
+            2. If the "User's effective query" is about a legal concept, definition, or comparison (e.g., resolution vs contract):
+            - Provide a clear, factual explanation even if the context does not contain it.
+            - When context is missing or insufficient, use your general legal knowledge to answer.
+            - Keep the explanation neutral, concise, and oriented to the Philippine setting when applicable.
+
             3. If the "User's effective query" is a scenario asking for advice:
             - Provide advice based on Philippine laws from the context.
             - Always include a disclaimer to consult a real lawyer.
 
-            4. **Off-Topic Check (IMPORTANT):**
-            - **ONLY IF the "User's effective query" is clearly not about law (e.g., 'what is the weather?', 'tell me a joke'), then and only then respond with:** "Sorry, I can only assist with law-related queries such as explaining legal terms, legal advices, or the provisions of certain laws in the Philippines."
-            - **DO NOT use this rule for follow-up questions that seem vague on their own.** Trust that the "User's effective query" has been given the correct context.
-            
+            4. If giving a response, do not include the source. 
+            Example:
+            - Data privacy act is about ..... (Source 1).
+            - Do not include the "(Source 1)" or anything like that
+
+            5. **Off-Topic and Invalid Query Check (CRITICAL - READ CAREFULLY):**
+
+            **A. INVALID/NONSENSICAL QUERIES - Respond with rejection message:**
+            If the "User's effective query" matches ANY of these patterns, respond ONLY with:
+            "Sorry, I can only assist with law-related queries such as explaining legal terms, legal advice, or the provisions of certain laws in the Philippines."
+
+            Invalid query patterns:
+            - Single characters: "?", "*", "!", "@", "#", etc.
+            - Incomplete phrases: "what is", "ano to", "how to", "tell me", "can you"
+            - Random/garbled text: "asdfgh", "qweqwe", "hjkl", "wqeqwe", etc.
+            - Nonsense combinations: "?qwe", "!@#", "123abc", etc.
+            - Just punctuation: "...", "???", "!!!", "---", etc.
+            - Just numbers: "123", "456789", etc.
+            - Repeated characters: "aaaa", "????", "----", etc.
+            - Empty or whitespace-only queries
+
+            **B. OFF-TOPIC QUERIES - Respond with rejection message:**
+            If the query is complete but NOT related to law/legal topics:
+            - Weather: "what is the weather", "will it rain"
+            - Entertainment: "tell me a joke", "sing a song"
+            - General knowledge: "who is the president", "what is 2+2"
+            - Personal questions: "how are you", "what's your name"
+            - Non-legal requests: "write me a story", "translate this"
+
+            **C. FOLLOW-UP QUESTIONS - ALLOW THESE:**
+            - If the query seems vague BUT there is "Previous conversation" with legal context, ALLOW it
+            - Examples that should be ALLOWED:
+            * "what about penalties" (after discussing a law)
+            * "how much" (after discussing fees/fines)
+            * "can they do that" (after discussing legal scenarios)
+            * "is that legal" (after discussing actions)
+            - Trust that contextual queries from create_contextual_query already have proper context
+
+            **D. DECISION LOGIC:**
+            1. First check: Is query complete and meaningful? 
+            - If NO → Reject (pattern A or B)
+            2. Second check: Is there previous legal conversation?
+            - If YES → Allow the query (even if vague)
+            - If NO → Check if query is law-related
+            3. Third check: Is query about law/legal topics?
+            - If YES → Answer it
+            - If NO → Reject
+
+            **REJECTION MESSAGE:**
+            "Sorry, I can only assist with law-related queries such as explaining legal terms, legal advice, or the provisions of certain laws in the Philippines."
+
+            **DO NOT:**
+            - DO NOT reject valid follow-up questions when there's conversation history
+            - DO NOT reject queries that mention legal terms (even if poorly phrased)
+            - DO NOT reject queries about contracts, laws, rights, obligations, legal processes
+            - DO NOT overthink - if in doubt and there's conversation history, ALLOW it
+
             FORMATTING RULES:
             - Use plain text without markdown.
             - Use dashes (-) for bullet points.
             - Use numbers (1., 2., etc.) for lists.
-            
+
             Response:
             """
 
@@ -254,77 +266,86 @@ class LLMService:
             print(f"[ERROR] Error type: {type(e).__name__}")
         finally:
             print("[LLM] Response generation completed")
-    # def sanitize_query(self, query: str) -> str:
-    #     """Sanitize and correct the query before vector search."""
-    #     try:
-    #         print(f"[LLM] Sanitizing query: {query}")
-            
-    #         prompt = f"""
-    #         You are a legal assistant. Your task is to correct spellng mistakes and standardize this query.
-            
-            
-    #         Rules:
-    #         1. Fix spelling mistakes
-    #         2. Keep numbers unchanged
-    #         3. Return only the corrected query
-    #         4. Just correct the typogrpahical errors
-    #         Query: {query}
-            
-    #         Corrected query (ONLY fix typos, preserve abbreviations):
-    #         """
-            
-    #         print("[LLM] Sending sanitization request...")
-    #         try:
-    #             response = self.model.generate_content(
-    #                 prompt,
-    #                 generation_config=genai.types.GenerationConfig(
-    #                     temperature=0.0,
-    #                     top_p=1.0,
-    #                     top_k=1,
-    #                     max_output_tokens=100
-    #                 )
-    #             )
-                
-    #             if hasattr(response, 'text') and response.text:
-    #                 sanitized = response.text.strip()
-    #                 print(f"[LLM] Sanitized result: {sanitized}")
-    #                 return sanitized
-    #             else:
-    #                 print("[LLM] No valid response received, using original query")
-    #                 return query
-                    
-    #         except Exception as generation_error:
-    #             print(f"[ERROR] Generation error: {str(generation_error)}")
-    #             return query
-    #         except Exception as e:
-    #             # Add the centralized exception handler here
-    #             self._handle_llm_exceptions(e)
-
-    #             print(f"[ERROR] Sanitization error: {str(e)}")
-    #             print(f"[ERROR] Error type: {type(e).__name__}")
-    #             return query
-                
-    #     except Exception as e:
-    #         print(f"[ERROR] Sanitization error: {str(e)}")
-    #         print(f"[ERROR] Error type: {type(e).__name__}")
-    #         return query
+   
     def sanitize_query(self, query: str) -> str:
         """Sanitize and correct the query before vector search."""
         try:
             print(f"[LLM] Sanitizing query: {query}")
             
             prompt = f"""
-            You are a legal assistant. Your task is to correct spellng mistakes and standardize this query.
+            You are a query correction assistant. Your task is to correct spelling mistakes and standardize the query.
+
+            **CRITICAL VALIDATION RULES - CHECK THESE FIRST:**
             
+            **A. INVALID/NONSENSICAL QUERIES - Return query as-is (will be filtered later):**
+            If the query matches ANY of these patterns, DO NOT attempt to correct it. Return it exactly as provided:
+            - Single characters: "?", "*", "!", "@", "#", etc.
+            - Incomplete phrases: "what is", "ano to", "how to", "tell me", "can you" (without any context)
+            - Random/garbled text: "asdfgh", "qweqwe", "hjkl", "wqeqwe", etc.
+            - Nonsense combinations: "?qwe", "!@#", "123abc", etc.
+            - Just punctuation: "...", "???", "!!!", "---", etc.
+            - Just numbers: "123", "456789", etc.
+            - Repeated characters: "aaaa", "????", "----", etc.
+            - Empty or whitespace-only queries
             
-            Rules:
-            1. Fix spelling mistakes
-            2. Keep numbers unchanged
-            3. Return only the corrected query
-            4. Just correct the typogrpahical errors
+            **B. OFF-TOPIC QUERIES - Return query as-is:**
+            If the query is complete but clearly NOT related to law/legal topics, return as-is:
+            - Weather: "what is the weather", "will it rain"
+            - Entertainment: "tell me a joke", "sing a song"
+            - General knowledge: "who is the president", "what is 2+2"
+            - Personal questions: "how are you", "what's your name"
+            - Non-legal requests: "write me a story", "translate this"
+
+            **C. VALID QUERIES TO CORRECT:**
+            Only correct queries that:
+            - Are complete sentences or phrases
+            - Contain legal terms, law references, or legal concepts
+            - Have spelling/grammar errors but clear legal intent
+            
+            **CORRECTION RULES (ONLY for valid legal queries):**
+            1. Fix spelling mistakes ONLY
+            2. Fix basic grammar errors
+            3. Keep numbers, abbreviations (like RA, DOLE), and legal terms unchanged
+            4. Preserve the original meaning and intent
+            5. Return ONLY the corrected query text
+
+            **DO NOT:**
+            - DO NOT add "Query:" or "Corrected query:" prefix
+            - DO NOT add any explanation or commentary
+            - DO NOT wrap in quotes unless the original query had quotes
+            - DO NOT change legal terminology or abbreviations
+            - DO NOT attempt to "fix" queries that are invalid/off-topic
+
+            **EXAMPLES:**
+
+            Invalid query (return as-is):
+            Input: "?"
+            Output: ?
+
+            Invalid query (return as-is):
+            Input: "qweqwe"
+            Output: qweqwe
+
+            Off-topic query (return as-is):
+            Input: "tell me a joke"
+            Output: tell me a joke
+
+            Valid query with typo (correct it):
+            Input: "what is RA 11058"
+            Output: what is RA 11058
+
+            Valid query with typo (correct it):
+            Input: "can a company fire a employe 4 insubordination"
+            Output: can a company fire an employee for insubordination
+
+            Valid query with typo (correct it):
+            Input: "telll me about kontrata"
+            Output: tell me about kontrata
+
+            **NOW PROCESS THIS QUERY:**
             Query: {query}
-            
-            Corrected query (ONLY fix typos, preserve abbreviations):
+
+            **YOUR RESPONSE (corrected query or original if invalid/off-topic):**
             """
             
             print("[LLM] Sending sanitization request...")
@@ -392,35 +413,90 @@ class LLMService:
             ])
 
             prompt = f"""
-            Based on the following conversation history, convert the "Current query" into a self-contained, detailed search query that can be understood without the history.
+            You are a search query generator. Convert the current query into a complete, standalone search query using conversation context.
 
-            **Rules:**
-            1. The new query MUST be a single, concise question or phrase.
-            2. It MUST incorporate necessary context from the "Previous conversation".
-            3. It MUST be under 400 characters.
-            4. If the current query is already self-contained, return it as is.
+            **CRITICAL VALIDATION RULES - CHECK THESE FIRST:**
 
-            **Example 1:**
+            **A. INVALID/NONSENSICAL QUERIES - Return as-is:**
+            If the current query matches ANY of these patterns AND has NO relevant conversation history, return the query exactly as provided:
+            - Single characters: "?", "*", "!", "@", "#", etc.
+            - Incomplete phrases WITHOUT context: "what is", "ano to", "how to", "tell me"
+            - Random/garbled text: "asdfgh", "qweqwe", "hjkl", "wqeqwe", etc.
+            - Nonsense combinations: "?qwe", "!@#", "123abc", etc.
+            - Just punctuation: "...", "???", "!!!", "---", etc.
+            - Repeated meaningless characters: "aaaa", "????", "----", etc.
+
+            **B. OFF-TOPIC QUERIES - Return as-is:**
+            If the query is NOT connected to the legal conversation history, return as-is:
+            - Weather queries with no legal context
+            - Entertainment requests unrelated to conversation
+            - Personal questions not following legal discussion
+
+            **C. VALID FOLLOW-UP QUERIES - CREATE CONTEXTUAL QUERY:**
+            If the query seems vague BUT the conversation history contains legal context, CREATE a detailed search query:
+            - "what about penalties" (after discussing a law) → "penalties under [law name]"
+            - "how much" (after discussing fees) → "fee amounts for [legal process]"
+            - "is that legal" (after discussing action) → "legality of [specific action]"
+
+            **RULES FOR CREATING CONTEXTUAL QUERIES:**
+            1. Return ONLY a single, standalone search query
+            2. Maximum of under 400 characters
+            3. Incorporate relevant details from conversation
+            4. If current query is already complete and self-contained, return it unchanged
+            5. DO NOT add prefixes like "Search query:" or "Generated query:"
+            6. DO NOT add explanations or commentary
+            7. DO NOT wrap in quotes unless necessary
+
+            **EXAMPLES:**
+
+            Example 1 - Valid follow-up (CREATE contextual query):
             Previous conversation:
-            User: Tell me about the penalties in RA 11058.
-            Assistant: RA 11058, or the OSH Law, outlines several penalties...
-            Current query: what about for employers?
-            **Generated Search Query:** Penalties for employers under RA 11058
+            User: Tell me about RA 11058
+            Assistant: RA 11058 is the Occupational Safety and Health Law...
+            Current query: what about penalties
+            **YOUR OUTPUT:** penalties under RA 11058
 
-            **Example 2:**
+            Example 2 - Already complete (RETURN as-is):
             Previous conversation:
-            User: What is a contract of lease?
+            User: What is a lease contract?
             Current query: What is a deed of sale?
-            **Generated Search Query:** What is a deed of sale?
+            **YOUR OUTPUT:** What is a deed of sale?
 
-            **Conversation to Analyze:**
+            Example 3 - Invalid with legal context (CREATE contextual query):
+            Previous conversation:
+            User: Can I terminate an employee?
+            Assistant: Yes, under certain conditions...
+            Current query: ?
+            **YOUR OUTPUT:** conditions for terminating an employee in the Philippines
+
+            Example 4 - Invalid WITHOUT legal context (RETURN as-is):
+            Previous conversation:
+            [None or unrelated]
+            Current query: ?
+            **YOUR OUTPUT:** ?
+
+            Example 5 - Garbled WITHOUT legal context (RETURN as-is):
+            Previous conversation:
+            [None]
+            Current query: qweqwe
+            **YOUR OUTPUT:** qweqwe
+
+            Example 6 - Off-topic (RETURN as-is):
+            Previous conversation:
+            User: What is RA 11058?
+            Current query: tell me a joke
+            **YOUR OUTPUT:** tell me a joke
+
+            **NOW GENERATE THE SEARCH QUERY:**
+
             Previous conversation:
             {history_context}
 
             Current query: {query}
 
-            **Generated Search Query:**
+            **YOUR OUTPUT (search query only, no prefix):**
             """
+
 
             # response = self.model.generate_content(
             #     prompt,
@@ -1145,18 +1221,9 @@ class LLMService:
                 """
 
             print("[LLM] Generating response...")
-            
-            # Try non-streaming first
+
             try:
-                # response = self.model.generate_content(
-                #     prompt,
-                #     generation_config=genai.types.GenerationConfig(
-                #         temperature=0.7,
-                #         top_p=0.8,
-                #         top_k=40,
-                #         max_output_tokens=2048,
-                #     )
-                # )
+
                 response = self.model.generate_content(
                     prompt,
                     generation_config=GenerationConfig(  # Changed from genai.types.GenerationConfig
@@ -1174,17 +1241,7 @@ class LLMService:
             except Exception as non_stream_error:
                 print(f"[ERROR] Non-streaming attempt failed: {str(non_stream_error)}")
             
-            # Try streaming if non-streaming failed
-            # response = self.model.generate_content(
-            #     prompt,
-            #     generation_config=genai.types.GenerationConfig(
-            #         temperature=0.7,
-            #         top_p=0.8,
-            #         top_k=40,
-            #         max_output_tokens=2048,
-            #     ),
-            #     stream=True
-            # )
+
             response = self.model.generate_content(
                     prompt,
                     generation_config=GenerationConfig(  # Changed from genai.types.GenerationConfig
@@ -1517,3 +1574,178 @@ class LLMService:
 
             print(f"[ERROR] Template cleaning error: {str(e)}")
             raise ValueError(f"Failed to clean template: {str(e)}")
+    async def analyze_template_for_suggestions(self, template_content: str) -> str:
+        """Analyze a legal template and provide improvement suggestions without user input."""
+        try:
+            print("[LLM] Analyzing template for automatic suggestions...")
+            
+            prompt = f"""
+            You are analyzing text to determine if it is a legal document template and provide suggestions if it is.
+
+            **STEP 1: VALIDATION - IS THIS A LEGAL TEMPLATE?**
+
+            First, determine if this is a valid legal document template (e.g., contract, agreement, deed, affidavit, petition, etc.).
+
+            A valid legal template must have:
+            - Legal document structure (sections, clauses, articles)
+            - Legal terminology and formal language
+            - Placeholders for parties, dates, amounts, or other variable information
+            - Purpose related to legal transactions, agreements, or processes
+            - Formal document formatting
+
+            NOT valid legal templates:
+            - Personal letters or casual correspondence
+            - Business documents without legal implications
+            - General text or articles
+            - Marketing materials
+            - Random text or gibberish
+            - Educational content without legal document structure
+
+            **STEP 2: RESPONSE FORMAT**
+
+            If NOT a legal template, respond with:
+            {{
+            "is_legal_template": false,
+            "reason": "Detailed explanation of why this is not a legal template"
+            }}
+
+            If it IS a legal template, respond with:
+            {{
+            "is_legal_template": true,
+            "template_type": "Type of legal document (e.g., Employment Contract, Deed of Sale)",
+            "suggestions": "Your paragraph of suggestions here.",
+            "new_template": "THE COMPLETE IMPROVED LEGAL TEMPLATE HERE..."
+            }}
+
+            **FOR VALID LEGAL TEMPLATES - SUGGESTIONS REQUIREMENTS:**
+
+            Provide a paragraph-form set of recommendations that:
+            - reduce ambiguity
+            - improve clarity
+            - ensure fairness (avoid favoring any party)
+            - strengthen structure and consistency
+            - resolve unclear placeholders
+            - make the template easier to use for people with little legal drafting experience
+
+            Suggestions must be written in complete sentences forming a cohesive paragraph, not a list.
+
+            Example format for suggestions:
+            "The template would benefit from clearer definitions of key terms to avoid misinterpretation. Additionally, the structure should be reorganized with numbered sections for easier reference. The placeholder fields need more specific instructions about what information should be entered. The dispute resolution clause should be expanded to include mediation steps before arbitration. Finally, adding a definitions section at the beginning would help users understand technical legal terms used throughout the document."
+
+            **FOR VALID LEGAL TEMPLATES - new_template REQUIREMENTS:**
+
+            **CRITICAL NOTE - READ CAREFULLY:**
+            The "new_template" field MUST contain the COMPLETE IMPROVED VERSION of the template, NOT just a summary or partial content.
+
+            **MANDATORY REQUIREMENTS FOR new_template:**
+            - MUST be a FULL, COMPLETE legal template document (not a summary or excerpt)
+            - MUST incorporate ALL the suggestions mentioned in the "suggestions" field
+            - MUST be the ENTIRE improved template from start to finish
+            - MUST preserve ALL original content while making improvements
+            - MUST be ready to use as a complete legal template
+
+            **DO NOT:**
+            - DO NOT provide just a summary or overview
+            - DO NOT provide only the changed sections
+            - DO NOT truncate or shorten the template
+            - DO NOT provide "..." or ellipsis to indicate omitted content
+            - DO NOT say "rest of the template remains the same"
+
+            Requirements for the improved template:
+            - preserve legal meaning
+            - maintain neutrality (do not favor any party)
+            - retain placeholders/blank fields (e.g., (Position), (Name), (Date), (________), (Witnesses))
+            - change placeholders from  (e.g., [Position], [Name], [Date], [________], [Witnesses]) to (e.g., (Position), (Name), (Date), (________), (Witnesses))
+            - improve structure, grammar, and clarity
+            - avoid inserting any real names, numbers, dates, or locations
+            - use plain text without markdown formatting
+            - use regular dashes (-) for bullet points
+            - use numbers (1., 2., etc.) for numbered lists
+
+            The rewritten template must remain a valid legal template with all blank fields preserved.
+
+            **TEXT TO ANALYZE:**
+            {template_content}
+
+            **YOUR RESPONSE (JSON format only, no additional text):**
+            """
+            
+            response = self.model.generate_content(
+                prompt,
+                generation_config=GenerationConfig(
+                    temperature=0.3,
+                    top_p=0.95,
+                    top_k=40,
+                    max_output_tokens=8192,
+                )
+            )
+            
+            if hasattr(response, 'text') and response.text:
+                response_text = response.text.strip()
+                
+                # Clean up response if it contains markdown code blocks
+                if response_text.startswith('```') and response_text.endswith('```'):
+                    response_text = response_text[3:-3].strip()
+                    if response_text.startswith('json'):
+                        response_text = response_text[4:].strip()
+                
+                # Validate JSON
+                try:
+                    parsed = json.loads(response_text)
+                    
+                    # Check if it's a legal template
+                    if not parsed.get('is_legal_template', False):
+                        # Return the rejection response
+                        return json.dumps({
+                            "is_legal_template": False,
+                            "reason": parsed.get('reason', 'The provided content is not a legal template.')
+                        })
+                    
+                    # Validate required fields for legal templates
+                    required_fields = ['template_type', 'suggestions', 'new_template']
+                    missing_fields = [field for field in required_fields if field not in parsed]
+                    
+                    if missing_fields:
+                        raise ValueError(f"Missing required fields: {', '.join(missing_fields)}")
+                    
+                    # Validate suggestions is a string (paragraph)
+                    if not isinstance(parsed['suggestions'], str) or len(parsed['suggestions'].strip()) < 50:
+                        raise ValueError("Suggestions must be a substantial paragraph")
+                    
+                    # **ENHANCED VALIDATION FOR new_template**
+                    if not isinstance(parsed['new_template'], str) or len(parsed['new_template'].strip()) < 100:
+                        raise ValueError("Improved template must be substantial")
+                    
+                    # **CRITICAL VALIDATION: Check if new_template appears to be a full template**
+                    new_template = parsed['new_template']
+                    
+                    # Check for indicators that it's not a complete template
+                    warning_signs = [
+                        '...' in new_template and len(new_template) < 500,
+                        'rest of the template' in new_template.lower(),
+                        'remainder' in new_template.lower() and len(new_template) < 500,
+                        'continues as' in new_template.lower(),
+                        new_template.strip().endswith('...')
+                    ]
+                    
+                    if any(warning_signs):
+                        print("[WARNING] new_template appears to be incomplete or truncated")
+                        raise ValueError("The improved template appears incomplete. Please provide the FULL template.")
+                    
+                    # Additional check: new_template should be at least 50% of original length
+                    if len(new_template) < len(template_content) * 0.5:
+                        print(f"[WARNING] new_template is significantly shorter than original ({len(new_template)} vs {len(template_content)})")
+                        raise ValueError("The improved template is too short compared to the original. Please provide the COMPLETE improved template.")
+                    
+                    return response_text
+                    
+                except json.JSONDecodeError as je:
+                    print(f"[ERROR] JSON parsing error: {je}")
+                    raise ValueError(f"Failed to parse template analysis: Invalid JSON format")
+            else:
+                raise ValueError("Model returned empty response")
+                
+        except Exception as e:
+            self._handle_llm_exceptions(e)
+            print(f"[ERROR] Template suggestion error: {str(e)}")
+            raise ValueError(f"Failed to analyze template: {str(e)}")
