@@ -1337,23 +1337,36 @@ class LLMService:
         - Every field MUST follow this exact structure:
           Field Name (explanation)[text]
         - Parentheses () are ONLY for explanations; NEVER inside the field name.
-        - Square brackets [] MUST ONLY contain "Current: value" or "Empty"/"DROPDOWN: ..." or "EXPANDABLE_LIST: ...".
-        - DO NOT use formats like:
-          * Field[value]
-          * Field [value]
-          * FieldName[text]
-          * FieldName (explanation) [ text ]  (no extra spaces inside brackets)
-          * Date[Current: October 30, 2026]  (missing explanation parentheses)
-        - Correct examples:
-          * Date (Complete date of signing)[Current: 15 January 2024]
-          * Lessor Name (Full legal name of lessor)[Current: Juan Dela Cruz]
-          * Bank Account Details (Bank account details for monthly bank transfer)[Empty]
-        - Incorrect examples (DO NOT USE):
-          * Date[Current: October 30, 2026]
-          * Lessor Name[Current: Juan Dela Cruz]
-          * Bank Details Provided By Date[Current: November 15, 2026]
-          * Government ID Number[Empty]
-        - If the original template does not provide an explanation, add a short, clear explanation in parentheses, e.g., "Lessee Name (Full legal name of lessee)[Empty]".
+        - Square brackets [] MUST ONLY contain one of:
+          * "Current: value" (when the source shows an actual value)
+          * "Empty" (when the source shows no value)
+          * "DROPDOWN: option1/option2/... or Empty" (for single-choice fields)
+          * "EXPANDABLE_LIST: value1, value2, ... or Empty" (for comma-separated lists)
+        - NEVER echo the field label or a generic placeholder inside brackets.
+          Examples that MUST be replaced with [Empty]:
+          * [Company Name], [Company Address], [Employee Full Name], [Civil Status], [Authorized Signatory], [Position], [City/Municipality], [Start Date], [Date]
+        - If the source shows a real value, use "Current: value". Do NOT invent values.
+
+        DO NOT use formats like:
+        - Field[value]
+        - Field [value]
+        - FieldName[text]
+        - FieldName (explanation) [ text ]  (no extra spaces inside brackets)
+        - Date[Current: October 30, 2026]  (missing explanation parentheses)
+        - Company Name (Name of the employer company)[Company Name]  (label echoed instead of a value → MUST be [Empty])
+
+        Correct examples:
+        - Date (Complete date of signing)[Current: 15 January 2024]
+        - Lessor Name (Full legal name of lessor)[Current: Juan Dela Cruz]
+        - Bank Account Details (Bank account details for monthly bank transfer)[Empty]
+        - Civil Status (Choose only one: Single/Married/Widowed/Divorced)[DROPDOWN: Empty]
+
+        Incorrect examples (DO NOT USE):
+        - Date[Current: October 30, 2026]
+        - Lessor Name[Current: Juan Dela Cruz]
+        - Company Name (Name of employer)[Company Name]
+        - Civil Status (Civil status of employee)[Civil Status]
+        - City/Municipality (City or Municipality)[City/Municipality]
 
         4. Date Field Handling - IMPORTANT:
         - ALWAYS combine separate day, month, and year fields into a single date field when they form a full date.
@@ -1370,36 +1383,35 @@ class LLMService:
 
         5. Field Types - CRITICAL:
         a) DROPDOWN Fields:
-        - If there are two or more choices for a field, make it a Dropdown field
-        - Format: "Field Name (Choose only one: option1/option2/etc.)[DROPDOWN: current_selection or Empty]"
-        - Example: "Civil Status (Choose only one: Single/Married/Widowed/Divorced)[DROPDOWN: Empty]"
+        - "Field Name (Choose only one: option1/option2/etc.)[DROPDOWN: current_selection or Empty]"
         b) EXPANDABLE LIST Fields:
-        - For lists where the user can add more items; values MUST be comma-separated
-        - Format: "Field Name/s (explanation)[EXPANDABLE_LIST: value1, value2, value3 or Empty]"
+        - "Field Name/s (explanation)[EXPANDABLE_LIST: value1, value2, value3 or Empty]"
 
         6. Field Name Formatting - CRITICAL:
         - NEVER use parentheses in the field name
         - Use forward slash + 's' for plurals (e.g., "Witness/s")
         - Parentheses () ONLY for explanations
-        - Examples:
-          ✓ "Affiant Name/s (Full name of person/s making the affidavit)[Empty]"
-          ✓ "Passport Number/s (Identification numbers from passports)[Empty]"
-          ❌ "Affiant Name(s) ..."
 
-        7. For fields with multiple entries:
-        - Format: "Field Name/s (explanation)[Current: value1, value2, ...]"
+        7. Multiple entries:
+        - "Field Name/s (explanation)[Current: value1, value2, ...]"
 
-        8. For empty fields:
-        - Format: "Field Name (explanation)[Empty]"
+        8. Empty values:
+        - If no actual value is present in the source, ALWAYS use "[Empty]".
+        - DO NOT echo the field name or a generic label in brackets.
 
         9. STRICT OUTPUT FORMAT:
         - Output MUST be a single paragraph, with fields separated by semicolons.
         - DO NOT use JSON or bullet points.
         - DO NOT use any format other than: Field Name (explanation)[text]
-        - Ensure none of the fields use "Field[value]" or missing explanations like "Date[Current: ...]".
-        - If the source text shows jumbled formats (e.g., "Date[Current: October 30, 2026]; Lessor Name[Current: ...]"), FIX them to the correct format with explanations:
-          Example corrected:
-          "Date (Complete date of signing)[Current: October 30, 2026]; Lessor Name (Full legal name of lessor)[Current: Juan Dela Cruz]; Lessor Address (Full address of lessor)[Current: 123 Pioneer Street, Pasig City]; Lessee Name (Full legal name of lessee)[Current: Nina Santos]; Unit Address (Address of leased unit)[Current: Unit 12-A, The Zenith Residences, Barangay San Antonio, Pasig City]; Original Lease Agreement Date (Date of original lease agreement)[Current: November 14, 2025]; Lease Commencement Date (Start date of lease)[Current: December 1, 2026]; Lease End Date (End date of lease)[Current: November 30, 2027]; Contractual Notice Cutoff Date (Date by which notice must be given)[Current: November 1, 2026]; New Monthly Rent Amount (Monthly rental amount)[Current: ₱26,000.00]; Bank Account Details (Bank account details for monthly bank transfer)[Empty]; Bank Details Provided By Date (Deadline to provide bank details)[Current: November 15, 2026]; Lessee Signature Date (Date of lessee's signature)[Empty]; Lessor Signature Date (Date of lessor's signature)[Empty]; Government ID Type (Type of ID for Nina Santos)[Empty]; Government ID Number (ID number for Nina Santos)[Empty]; Government ID Type (Type of ID for Juan Dela Cruz)[Empty]; Government ID Number (ID number for Juan Dela Cruz)[Empty]; Name of Notary Public (Full name of notary public)[Empty]; Notary Public For (Jurisdiction of the notary public)[Empty]; Commission No. (Notary commission number)[Empty]; Commission Expires (Notary commission expiry date)[Empty]; Roll of Attorneys No. (Attorney roll number)[Empty]; PTR No. (Professional tax receipt number)[Empty]; PTR Date Issued (Date PTR was issued)[Empty]; IBP No. (Integrated Bar of the Philippines number)[Empty]; IBP Date Issued (Date IBP was issued)[Empty]; Doc. No. (Document number)[Empty]; Page No. (Page number)[Empty]; Book No. (Book number)[Empty]; Series of (Year series of notarization)[Current: 2026]"
+        - If the source text shows jumbled formats (e.g., "Date[Current: October 30, 2026]; Lessor Name[Current: ...]"), FIX them to the correct format with explanations.
+
+        Example corrected:
+        "Date (Complete date of signing)[Current: October 30, 2026]; Lessor Name (Full legal name of lessor)[Current: Juan Dela Cruz]; Company Name (Full legal name of the employer company)[Empty]; Company Address (Principal office address of the employer)[Empty]; Employee Full Name (Full legal name of the employee)[Empty]; Civil Status (Choose only one: Single/Married/Widowed/Divorced)[DROPDOWN: Empty]"
+
+        Example output (with values):
+        - Full Name of Employee (Full legal name of employee)[Current: Maria D. Santos]; Position Title (Official job title of employee)[Current: Senior Analyst]; Start Date (Employment start date in full)[Current: 15 January 2024]
+        Example output (without values):
+        - Civil Status (Choose only one: Single/Married/Widowed/Divorced)[DROPDOWN: Empty]; Monthly/Annual Salary (Specify monthly or annual salary)[Empty]; Name of Notary Public (Full name of the notary public)[Empty]
 
         Format your response as a single paragraph, with fields separated by semicolons.
         Do not use JSON format or bullet points.
