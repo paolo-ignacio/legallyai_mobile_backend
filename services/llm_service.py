@@ -137,6 +137,7 @@ class LLMService:
             **B. OFF-TOPIC QUERIES - Respond with rejection message:**
             If the query is complete but NOT related to law/legal topics:
             - Weather: "what is the weather", "will it rain"
+            - Non-law abbreviation: "what is bsit", "what is bschem"
             - Entertainment: "tell me a joke", "sing a song"
             - General knowledge: "who is the president", "what is 2+2"
             - Personal questions: "how are you", "what's your name"
@@ -1321,84 +1322,85 @@ class LLMService:
             raise
 
     def _create_guide_prompt(self, template_content: str) -> str:
-        return f"""
+                return f"""
         You are a legal document expert. Analyze this template and identify ALL fields that need to be filled:
         
         Template Content:
         {template_content}
         
         INSTRUCTIONS:
-        1. Identify EVERY field in the template that requires user input
-        2. Include fields even if they already have values, showing current values in square brackets
-        3. Skip signature fields unless they contain pre-filled names
-            
+        1. Identify EVERY field in the template that requires user input.
+        2. Include fields even if they already have values, showing current values in square brackets.
+        3. Skip signature fields unless they contain pre-filled names.
+
+        ABSOLUTE FIELD FORMAT RULES (CRITICAL - FOLLOW EXACTLY):
+        - Every field MUST follow this exact structure:
+          Field Name (explanation)[text]
+        - Parentheses () are ONLY for explanations; NEVER inside the field name.
+        - Square brackets [] MUST ONLY contain "Current: value" or "Empty"/"DROPDOWN: ..." or "EXPANDABLE_LIST: ...".
+        - DO NOT use formats like:
+          * Field[value]
+          * Field [value]
+          * FieldName[text]
+          * FieldName (explanation) [ text ]  (no extra spaces inside brackets)
+          * Date[Current: October 30, 2026]  (missing explanation parentheses)
+        - Correct examples:
+          * Date (Complete date of signing)[Current: 15 January 2024]
+          * Lessor Name (Full legal name of lessor)[Current: Juan Dela Cruz]
+          * Bank Account Details (Bank account details for monthly bank transfer)[Empty]
+        - Incorrect examples (DO NOT USE):
+          * Date[Current: October 30, 2026]
+          * Lessor Name[Current: Juan Dela Cruz]
+          * Bank Details Provided By Date[Current: November 15, 2026]
+          * Government ID Number[Empty]
+        - If the original template does not provide an explanation, add a short, clear explanation in parentheses, e.g., "Lessee Name (Full legal name of lessee)[Empty]".
+
         4. Date Field Handling - IMPORTANT:
-        - ALWAYS combine separate day, month, and year fields into a single date field, especially if day, month, or year are related to each other to form a full date
-        - Example 1: If you see "Day: [] Month: [] Year: []" → combine as "Date (Complete date)[Empty]"
-        - Example 2: If you see "Day: [15] Month: [January] Year: [2024]" → combine as "Date (Complete date)[Current: 15 January 2024]"
+        - ALWAYS combine separate day, month, and year fields into a single date field when they form a full date.
+        - Example 1: "Day: [] Month: [] Year: []" → "Date (Complete date)[Empty]"
+        - Example 2: "Day: [15] Month: [January] Year: [2024]" → "Date (Complete date)[Current: 15 January 2024]"
 
         SPECIFIC DATE EXAMPLES:
         ❌ INCORRECT (separate fields):
         - "Contract Day (Day of signing)[Current: 15]"
         - "Contract Month (Month of signing)[Current: January]"
         - "Contract Year (Year of signing)[Current: 2024]"
-
         ✓ CORRECT (combined field):
         - "Contract Date (Complete date of signing)[Current: 15 January 2024]"
 
         5. Field Types - CRITICAL:
         a) DROPDOWN Fields:
-        - If there are two or more choices for a field. Make them Dropdown fields
-        - Format as: "Field Name (Choose only one: option1/option2/etc.)[DROPDOWN: current_selection or Empty]"
+        - If there are two or more choices for a field, make it a Dropdown field
+        - Format: "Field Name (Choose only one: option1/option2/etc.)[DROPDOWN: current_selection or Empty]"
         - Example: "Civil Status (Choose only one: Single/Married/Widowed/Divorced)[DROPDOWN: Empty]"
-        - Example: "Payment Terms (Choose only one: Monthly/Quarterly/Annually)[DROPDOWN: Current: Monthly]"
-
-        b) EXPANDABLE LIST Fields: For lists where the user can add more items.
-        - **Values inside the list MUST be separated by commas.**
+        b) EXPANDABLE LIST Fields:
+        - For lists where the user can add more items; values MUST be comma-separated
         - Format: "Field Name/s (explanation)[EXPANDABLE_LIST: value1, value2, value3 or Empty]"
-        - Example: "Witness/s (Names of document witnesses)[EXPANDABLE_LIST: Juan Dela Cruz, Maria Santos]"
-        - Example: "Duty/s (List of job responsibilities)[EXPANDABLE_LIST: Prepare reports, Attend meetings, Manage team]"
-        - Example: "Child/ren (Full names of all children)[EXPANDABLE_LIST: Empty]"
-        
-        FIELD TYPE EXAMPLES:
-        ✓ Dropdown fields:
-        - "Employment Type (Choose only one: Full-time/Part-time/Contract)[DROPDOWN: Empty]"
-        - "Gender (Choose only one: Male/Female/Other)[DROPDOWN: Current: Male]"
 
-        
         6. Field Name Formatting - CRITICAL:
-        - NEVER use parentheses in field names
-        - Use forward slash + 's' for plurals (e.g., "Passport Number/s" not "Passport Number(s)")
-        - Reserve parentheses () ONLY for field explanations
-        
-        CORRECT Field Name Format:
-        ✓ "Affiant Name/s (Full name of person/s making the affidavit)[Empty]"
-        ✓ "Passport Number/s (Identification numbers from passports)[Empty]"
-        ✓ "Citizenship/s (Countries of citizenship)[Empty]"
-        
-        INCORRECT Field Name Format:
-        ❌ "Affiant Name(s) (Full name of person making the affidavit)[Empty]"
-        ❌ "Passport Number(s) (Identification numbers)[Empty]"
-        ❌ "Citizenship(s) (Countries of citizenship)[Empty]"
-        
-        7. For fields with multiple entries:
-        - Format as: "Field Name/s (explanation)[Current Values: value1, value2, ...]"
-        - Example: "Witness/s (Names of document witnesses)[Current: Juan Dela Cruz; Maria Santos]"
-        
-        8. For fields with choices:
-        - Format as: "Field Name (Choose from: option1/option2/etc.)[Current: selected_option]"
-        
-        9. For empty fields:
-        - Format as: "Field Name (explanation)[Empty]"
+        - NEVER use parentheses in the field name
+        - Use forward slash + 's' for plurals (e.g., "Witness/s")
+        - Parentheses () ONLY for explanations
+        - Examples:
+          ✓ "Affiant Name/s (Full name of person/s making the affidavit)[Empty]"
+          ✓ "Passport Number/s (Identification numbers from passports)[Empty]"
+          ❌ "Affiant Name(s) ..."
 
-        FORMATTING RULES:
-        - Field format: "Field Name (explanation)[Current: value or Empty]"
-        - Use forward slash + 's' for plural field names
-        - NEVER use parentheses in the field name part
-        - Use parentheses ONLY for explanations
-        - Use semicolons to separate different fields
-        - Group related fields together
-        
+        7. For fields with multiple entries:
+        - Format: "Field Name/s (explanation)[Current: value1, value2, ...]"
+
+        8. For empty fields:
+        - Format: "Field Name (explanation)[Empty]"
+
+        9. STRICT OUTPUT FORMAT:
+        - Output MUST be a single paragraph, with fields separated by semicolons.
+        - DO NOT use JSON or bullet points.
+        - DO NOT use any format other than: Field Name (explanation)[text]
+        - Ensure none of the fields use "Field[value]" or missing explanations like "Date[Current: ...]".
+        - If the source text shows jumbled formats (e.g., "Date[Current: October 30, 2026]; Lessor Name[Current: ...]"), FIX them to the correct format with explanations:
+          Example corrected:
+          "Date (Complete date of signing)[Current: October 30, 2026]; Lessor Name (Full legal name of lessor)[Current: Juan Dela Cruz]; Lessor Address (Full address of lessor)[Current: 123 Pioneer Street, Pasig City]; Lessee Name (Full legal name of lessee)[Current: Nina Santos]; Unit Address (Address of leased unit)[Current: Unit 12-A, The Zenith Residences, Barangay San Antonio, Pasig City]; Original Lease Agreement Date (Date of original lease agreement)[Current: November 14, 2025]; Lease Commencement Date (Start date of lease)[Current: December 1, 2026]; Lease End Date (End date of lease)[Current: November 30, 2027]; Contractual Notice Cutoff Date (Date by which notice must be given)[Current: November 1, 2026]; New Monthly Rent Amount (Monthly rental amount)[Current: ₱26,000.00]; Bank Account Details (Bank account details for monthly bank transfer)[Empty]; Bank Details Provided By Date (Deadline to provide bank details)[Current: November 15, 2026]; Lessee Signature Date (Date of lessee's signature)[Empty]; Lessor Signature Date (Date of lessor's signature)[Empty]; Government ID Type (Type of ID for Nina Santos)[Empty]; Government ID Number (ID number for Nina Santos)[Empty]; Government ID Type (Type of ID for Juan Dela Cruz)[Empty]; Government ID Number (ID number for Juan Dela Cruz)[Empty]; Name of Notary Public (Full name of notary public)[Empty]; Notary Public For (Jurisdiction of the notary public)[Empty]; Commission No. (Notary commission number)[Empty]; Commission Expires (Notary commission expiry date)[Empty]; Roll of Attorneys No. (Attorney roll number)[Empty]; PTR No. (Professional tax receipt number)[Empty]; PTR Date Issued (Date PTR was issued)[Empty]; IBP No. (Integrated Bar of the Philippines number)[Empty]; IBP Date Issued (Date IBP was issued)[Empty]; Doc. No. (Document number)[Empty]; Page No. (Page number)[Empty]; Book No. (Book number)[Empty]; Series of (Year series of notarization)[Current: 2026]"
+
         Format your response as a single paragraph, with fields separated by semicolons.
         Do not use JSON format or bullet points.
         Include ALL fields that need input, whether they are currently filled or empty.
