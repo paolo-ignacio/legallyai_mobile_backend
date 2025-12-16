@@ -554,70 +554,7 @@ class LLMService:
             self._handle_llm_exceptions(e)
             print(f"[ERROR] Failed to create contextual query: {e}. Falling back to original query.")
             return query
-    # def create_contextual_query(self, query: str, conversation_history: List[dict]) -> str:
-    #     """Create a self-contained search query based on conversation history."""
-    #     if not conversation_history:
-    #         return query
 
-    #     try:
-    #         print(f"[LLM] Creating contextual query for: {query}")
-            
-    #         # Format the last few turns of the conversation
-    #         history_context = "\n".join([
-    #             f"{msg['role'].title()}: {msg['content']}"
-    #             for msg in conversation_history[-4:] # Use last 4 messages for context
-    #         ])
-
-    #         prompt = f"""
-    #         Based on the following conversation history, convert the "Current query" into a self-contained, detailed search query that can be understood without the history.
-
-    #         **Rules:**
-    #         1. The new query MUST be a single, concise question or phrase.
-    #         2. It MUST incorporate necessary context from the "Previous conversation".
-    #         3. It MUST be under 400 characters.
-    #         4. If the current query is already self-contained, return it as is.
-
-    #         **Example 1:**
-    #         Previous conversation:
-    #         User: Tell me about the penalties in RA 11058.
-    #         Assistant: RA 11058, or the OSH Law, outlines several penalties...
-    #         Current query: what about for employers?
-    #         **Generated Search Query:** Penalties for employers under RA 11058
-
-    #         **Example 2:**
-    #         Previous conversation:
-    #         User: What is a contract of lease?
-    #         Current query: What is a deed of sale?
-    #         **Generated Search Query:** What is a deed of sale?
-
-    #         **Conversation to Analyze:**
-    #         Previous conversation:
-    #         {history_context}
-
-    #         Current query: {query}
-
-    #         **Generated Search Query:**
-    #         """
-
-    #         response = self.model.generate_content(
-    #             prompt,
-    #             generation_config=genai.types.GenerationConfig(
-    #                 temperature=0.0,
-    #                 max_output_tokens=100
-    #             )
-    #         )
-
-    #         if hasattr(response, 'text') and response.text:
-    #             contextual_query = response.text.strip()
-    #             print(f"[LLM] Contextual query generated: {contextual_query}")
-    #             return contextual_query
-            
-    #         return query # Fallback to original query
-
-    #     except Exception as e:
-    #         self._handle_llm_exceptions(e)
-    #         print(f"[ERROR] Failed to create contextual query: {e}. Falling back to original query.")
-    #         return query
     def _format_sources(self, sources: List[dict]) -> str:
         """Format a list of sources (from RAG or web) into a readable string."""
         if not sources:
@@ -1175,6 +1112,11 @@ class LLMService:
                 - Language is clear and professional
                 - All necessary clauses are included
                 - Formatting is consistent
+                - Fields must be enclosed with ()
+                - Example: Company Directors (list them); [EXPANDABLE_LIST: Alice, Bob, Charlie]
+Witnesses (names and roles); [EXPANDABLE_LIST: Empty]
+                - If there are multiple fields, example: benefits, witnesses make it like this: Company Directors (list them); [EXPANDABLE_LIST: Alice, Bob, Charlie]
+Witnesses (names and roles); [EXPANDABLE_LIST: Empty]
 
 
                 FORMATTING RULES:
@@ -1332,6 +1274,16 @@ class LLMService:
         1. Identify EVERY field in the template that requires user input.
         2. Include fields even if they already have values, showing current values in square brackets.
         3. Skip signature fields unless they contain pre-filled names.
+        
+        CRITICAL COVERAGE RULES (NO OMISSIONS):
+        - You MUST include a field whenever the template shows ANY of the following patterns:
+          a) Lines or underscores next to a label: __________________, ____________, ________
+          b) Bracketed placeholders: [Name], [Date], [Position], [Witnesses], [________], etc.
+          c) Parenthesized placeholders: (Name), (Date), (Position), (Witnesses), etc.
+          d) Colon-labeled entries with blanks or values: "Name:", "Address:", "Date:", "Amount:", etc.
+          e) Numbered or bulleted items with blanks or placeholders
+        - If a label appears multiple times (e.g., "Witness", "Director", "Benefit"), include each as one EXPANDABLE_LIST field if they are meant to collect multiple values.
+        - If the template contains multiple sections with similar fields (e.g., Party A and Party B), include ALL of them.
 
         ABSOLUTE FIELD FORMAT RULES (CRITICAL - FOLLOW EXACTLY):
         - Every field MUST follow this exact structure:
@@ -1341,11 +1293,18 @@ class LLMService:
           * "Current: value" (when the source shows an actual value)
           * "Empty" (when the source shows no value)
           * "DROPDOWN: option1/option2/... or Empty" (for single-choice fields)
-          * "EXPANDABLE_LIST: value1, value2, ... or Empty" (for comma-separated lists)
+          * "EXPANDABLE_LIST: value1, value2, value3 or Empty" (for comma-separated lists)
         - NEVER echo the field label or a generic placeholder inside brackets.
-          Examples that MUST be replaced with [Empty]:
-          * [Company Name], [Company Address], [Employee Full Name], [Civil Status], [Authorized Signatory], [Position], [City/Municipality], [Start Date], [Date]
+          Replace examples like [Company Name], [Company Address], [Employee Full Name], [Civil Status], [Authorized Signatory], [Position], [City/Municipality], [Start Date], [Date] with [Empty].
         - If the source shows a real value, use "Current: value". Do NOT invent values.
+
+        STRICTLY ENFORCE FOR EXPANDABLE LISTS:
+        - Use EXACTLY this pattern: [EXPANDABLE_LIST: item1, item2, item3 or Empty]
+        - Items MUST be comma-separated (", "), NOT semicolons.
+        - DO NOT use "Current:" inside EXPANDABLE_LIST.
+        - If there are pre-filled list values, output them as: [EXPANDABLE_LIST: Alice, Bob, Charlie]
+        - If no values, output: [EXPANDABLE_LIST: Empty]
+        - Use Field Name/s (explanation) for plural-capable fields (e.g., Witness/s, Company Directors/s).
 
         DO NOT use formats like:
         - Field[value]
@@ -1353,12 +1312,15 @@ class LLMService:
         - FieldName[text]
         - FieldName (explanation) [ text ]  (no extra spaces inside brackets)
         - Date[Current: October 30, 2026]  (missing explanation parentheses)
-        - Company Name (Name of the employer company)[Company Name]  (label echoed instead of a value → MUST be [Empty])
+        - Company Name (Name of employer)[Company Name]  (label echoed → MUST be [Empty])
+        - [EXPANDABLE_LIST: item1; item2; item3]  (use commas, not semicolons)
+        - [EXPANDABLE_LIST: Current: Alice, Bob]  (do not use Current: for lists)
 
         Correct examples:
         - Date (Complete date of signing)[Current: 15 January 2024]
         - Lessor Name (Full legal name of lessor)[Current: Juan Dela Cruz]
-        - Bank Account Details (Bank account details for monthly bank transfer)[Empty]
+        - Company Directors/s (List all company directors by full name)[EXPANDABLE_LIST: Alice, Bob, Charlie]
+        - Witness/s (Names and roles of witnesses)[EXPANDABLE_LIST: Empty]
         - Civil Status (Choose only one: Single/Married/Widowed/Divorced)[DROPDOWN: Empty]
 
         Incorrect examples (DO NOT USE):
@@ -1367,6 +1329,7 @@ class LLMService:
         - Company Name (Name of employer)[Company Name]
         - Civil Status (Civil status of employee)[Civil Status]
         - City/Municipality (City or Municipality)[City/Municipality]
+        - Witnesses (names and roles)[EXPANDABLE_LIST: Alice; Bob]  (semicolon-separated)
 
         4. Date Field Handling - IMPORTANT:
         - ALWAYS combine separate day, month, and year fields into a single date field when they form a full date.
@@ -1393,7 +1356,7 @@ class LLMService:
         - Parentheses () ONLY for explanations
 
         7. Multiple entries:
-        - "Field Name/s (explanation)[Current: value1, value2, ...]"
+        - "Field Name/s (explanation)[Current: value1, value2, ...]" (NOT for EXPANDABLE_LIST; use the EXPANDABLE_LIST pattern instead)
 
         8. Empty values:
         - If no actual value is present in the source, ALWAYS use "[Empty]".
@@ -1406,12 +1369,12 @@ class LLMService:
         - If the source text shows jumbled formats (e.g., "Date[Current: October 30, 2026]; Lessor Name[Current: ...]"), FIX them to the correct format with explanations.
 
         Example corrected:
-        "Date (Complete date of signing)[Current: October 30, 2026]; Lessor Name (Full legal name of lessor)[Current: Juan Dela Cruz]; Company Name (Full legal name of the employer company)[Empty]; Company Address (Principal office address of the employer)[Empty]; Employee Full Name (Full legal name of the employee)[Empty]; Civil Status (Choose only one: Single/Married/Widowed/Divorced)[DROPDOWN: Empty]"
+        "Date (Complete date of signing)[Current: October 30, 2026]; Lessor Name (Full legal name of lessor)[Current: Juan Dela Cruz]; Company Name (Full legal name of the employer company)[Empty]; Company Address (Principal office address of the employer)[Empty]; Employee Full Name (Full legal name of the employee)[Empty]; Civil Status (Choose only one: Single/Married/Widowed/Divorced)[DROPDOWN: Empty]; Witness/s (Names and roles of witnesses)[EXPANDABLE_LIST: Empty]"
 
         Example output (with values):
-        - Full Name of Employee (Full legal name of employee)[Current: Maria D. Santos]; Position Title (Official job title of employee)[Current: Senior Analyst]; Start Date (Employment start date in full)[Current: 15 January 2024]
+        - Full Name of Employee (Full legal name of employee)[Current: Maria D. Santos]; Position Title (Official job title of employee)[Current: Senior Analyst]; Start Date (Employment start date in full)[Current: 15 January 2024]; Company Directors/s (List all company directors by full name)[EXPANDABLE_LIST: Alice, Bob, Charlie]
         Example output (without values):
-        - Civil Status (Choose only one: Single/Married/Widowed/Divorced)[DROPDOWN: Empty]; Monthly/Annual Salary (Specify monthly or annual salary)[Empty]; Name of Notary Public (Full name of the notary public)[Empty]
+        - Civil Status (Choose only one: Single/Married/Widowed/Divorced)[DROPDOWN: Empty]; Witness/s (Names and roles of witnesses)[EXPANDABLE_LIST: Empty]; Benefits/s (List of employment benefits)[EXPANDABLE_LIST: Empty]
 
         Format your response as a single paragraph, with fields separated by semicolons.
         Do not use JSON format or bullet points.
