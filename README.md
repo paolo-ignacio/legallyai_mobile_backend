@@ -60,7 +60,7 @@ PINECONE_INDEX_NAME=your_index_name
 
 6. **Firebase Setup**
 
-- Place your Firebase service account key (`legally-ai3-firebase-adminsdk-fbsvc-790622b007.json`) in the server directory
+- Place your Firebase service account key in the server directory
 - Update Firebase configuration in `firebase_config.py` if needed
 
 7. **Configure Tesseract**
